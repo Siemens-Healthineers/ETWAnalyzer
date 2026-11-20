@@ -1,7 +1,7 @@
 ---
 name: ETWAnalyzer
 description: This skill should be used to interact with the ETWAnalyzer (Model Context Protocol) server. The MCP server provides tools to analyze ETW (Event Tracing for Windows) performance traces without needing to manually run command-line tools.
-version: 0.2.0
+version: 0.3.0
 ---
 
 # ETWAnalyzer MCP Server - Agent Documentation
@@ -24,6 +24,7 @@ The ETWAnalyzer MCP server exposes ETWAnalyzer functionality as callable tools t
 - [Data Extraction](#data-extraction)
 - [Session Management](#session-management)
 - [Available Tools](#available-tools)
+- [Root-Cause Investigation of Slow Operations](#root-cause-investigation-of-slow-operations)
 - [Common Patterns](#common-patterns)
 - [Real-World Examples](#real-world-examples)
 - [Troubleshooting](#troubleshooting)
@@ -209,6 +210,29 @@ etw_help:
 
 ---
 
+## Root-Cause Investigation of Slow Operations
+
+**Do not stop at an expensive OS API or a matching difference in wait totals. Follow the blocking stack until the application operation, blocking mechanism, and affected worker threads are identified.**
+
+### Investigation Workflow
+
+1. Start with existing ETWAnalyzer extracts, trace metadata, markers, and process CPU/method comparisons. Check frontend and backend processes; the frontend may only be waiting for a service. Start with the suspected processes' CPU-heavy threads, but also investigate workers with little CPU and long waits. Ignore asynchronous WPF render threads when attributing loading latency.
+2. Narrow method queries to the suspected process and operation. Include `-ThreadCount -fld s s` to expose parallel workers and first/last occurrences. Search both application callers and kernel callees, not only the top CPU methods or generic thread-pool waits.
+3. If waits dominate, switch to the ETW MCP server for scheduling intervals and complete stacks. A wait in `NtSetInformationFile`, `FltpDispatch`, or another generic OS routine is a lead, not a root cause. Inspect deeper frames for locks, retry sleeps, and the initiating application code. Filter Manager appearing in a stack alone does not establish antivirus interference.
+4. Locate the operation's time window with markers or event timestamps, then inspect worker activity within that window. First/last method occurrences can span multiple bursts or idle gaps; they are not a measured continuous duration. For time-limited aggregates, use `etw_extract_timerange` and reload the resulting extract. A filter such as `-MinMaxFirst` does not clip all events to a time window.
+5. Separate CPU time, blocked time, and ready-to-run delay. Group by worker thread and blocking stack, measure wait durations, and inspect readying stacks to distinguish timer expiry from another thread releasing a resource. Context-switch counts alone cannot explain latency.
+6. Compare the same operation in the fast trace. Report build, dataset, and capture differences as caveats without abandoning a directly observed blocking mechanism. Link the worker phase to request completion before assigning an exact portion of end-to-end latency.
+
+**Interpretation and tool-use safeguards:**
+
+- Cumulative waits across parallel threads can greatly exceed wall-clock duration. Do not equate aggregate method or frontend message-loop wait differences with the loading-time regression, or sum inclusive frames of the same stack.
+- Missing dedicated file-operation events do not prove an operation did not happen. Scheduling stacks can identify `CreateHardLinkW` even when file-I/O queries show no hardlink events.
+- If critical-path analysis fails, verify the worker ID and valid time interval; continue with targeted scheduling/wait-stack queries rather than stopping at the failed call.
+- Serialize ETWAnalyzer session commands: concurrent dump commands have produced interleaved or misassociated output. Narrow queries before grouping by complete stacks to avoid oversized responses.
+- Discover the current ETW MCP schemas before constructing queries. Inspect errors returned by `start_new_query`: invalid conditions may be skipped while a query is still created. Fix missing filters before execution.
+- Use the user's configured symbol server. If unresolved frames prevent attribution, resolve symbols before drawing a conclusion. Close ETL traces opened for the investigation when finished.
+
+
 ## Common Patterns
 
 ### 1. Initial Trace Investigation
@@ -242,7 +266,7 @@ etw_dump_cpu:
 **Analyze specific process with stacktags:**
 ```
 etw_dump_cpu:
-  arguments: "-ProcessName *syngo.Viewing* -StackTags * -ShowTotal Process"
+  arguments: "-ProcessName *Viewing* -StackTags * -ShowTotal Process"
 ```
 
 **Find methods waiting longest:**
