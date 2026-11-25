@@ -325,6 +325,9 @@
 	</Tag>
 
 	<Tag Name="Antivirus - Trend Micro" Priority="1">
+		<Tag Name="Driver tmeyes.sys" Priority="1">
+			<Entrypoint Module="tmeyes.sys" Method="*"/>
+		</Tag>		
 		<Tag Name="Driver VSApiNt.sys" Priority="1">
 			<Entrypoint Module="VSApiNt.sys" Method="*"/>
 		</Tag>
@@ -731,6 +734,7 @@
 		<Entrypoint Module="oleacc.dll" Method="LresultFromObject*"/>
 		<Entrypoint Module="win32k.sys" Method="NtUserPeekMessage*"/>
 		<Entrypoint Module="UIAutomationCore.dll" Method="OverlappedIOManager::StaticIoThreadProc*"/>
+		<Entrypoint Module="UIAutomationCore.dll" Method="ChannelBasedServerConnection::DisconnectProvider*"/>
 	</Tag>
 	<Tag Name="UI Thread Callbacks">
 		<Entrypoint Module="System.Windows.Forms.dll" Method="*Control::InvokeMarshaledCallbackHelper*"/>
@@ -906,9 +910,11 @@
 		</Tag>
 		<Tag Name="RenderThread">
 			<Entrypoint Module="wpfgfx_v0400.dll" Method="CPartitionThread::RenderPartition*"/>
+			<Entrypoint Module="wpfgfx_cor3.dll" Method="CPartitionThread::RenderPartition*"/>
 		</Tag>
 		<Tag Name="RenderThread DesktopRender">
 			<Entrypoint Module="wpfgfx_v0400.dll" Method="CDesktopRenderTarget::Present*"/>
+			<Entrypoint Module="wpfgfx_cor3.dll" Method="CDesktopRenderTarget::Present*"/>
 		</Tag>
 		<Tag Name="Animation Timer Tick">
 			<Entrypoint Module="PresentationCore.ni.dll" Method="System.Windows.Media.Animation.TimeManager.Tick*"/>
@@ -972,6 +978,9 @@
 	</Tag>
 
 	<Tag Name=".NET">
+		<Tag Name="CLR ReaderWriterLock" Priority="7">
+			<Entrypoint Module="clr.dll" Method="CRWLock::*"/>
+		</Tag>
 		<Tag Name="zlib Decompress">
 			<Entrypoint Module="System.ni.dll" Method="System.IO.Compression.InflaterZlib.Inflate*"/>
 			<Entrypoint Module="System.dll" Method="System.IO.Compression.InflaterZlib::Inflate*"/>
