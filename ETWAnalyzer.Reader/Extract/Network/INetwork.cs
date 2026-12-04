@@ -20,5 +20,10 @@ namespace ETWAnalyzer.Extract.Network
         /// 
         /// </summary>
         ITcpStatistics TcpData { get; }
+
+        /// <summary>
+        /// UDP send and receive events
+        /// </summary>
+        IUdpData UdpData { get; }
     }
 }

@@ -37,7 +37,7 @@ namespace ETWAnalyzer.Commands
     /// </summary>
     class ExtractCommand : ArgParser
     {
-        internal const string AllExtractCommands = "All, Default or CPU Disk Dns Exception File Frequency Memory Module ObjectRef PMC Power Stacktag TCP ThreadPool TraceLog";
+        internal const string AllExtractCommands = "All, Default or CPU Disk Dns Exception File Frequency Memory Module Network ObjectRef PMC Power Stacktag ThreadPool TraceLog (TCP is an alias for Network)";
 
         internal static readonly string HelpString =
         $"ETWAnalyzer [-extract [{AllExtractCommands}] -filedir/-fd inEtlOrZip [-DryRun] [-symServer NtSymbolPath/MS/Google/syngo] [-keepTemp] [-NoOverwrite] [-pThreads dd] [-nThreads dd]" + Environment.NewLine +
@@ -67,7 +67,7 @@ namespace ETWAnalyzer.Commands
          "                           This uses default.stacktags and GCAndJit.stacktags. For each process the GC and JIT overhead is printed extra while the default stacktags contain implicitly GC and JIT also." + Environment.NewLine +
          "              Json Nodes: SpecialStackTags-UsedStackTagFiles,Stats..." + Environment.NewLine +
          "                           There you can configure with the ETWAnalyzer\\Configuration\\Special.stacktags to trend e.g. specific methods over one or more testruns to find regression issues or when an issue did start occurring." + Environment.NewLine +
-         "  TCP       : Extract TCP statistic per connection. You need to enable the provider Microsoft-Windows-TCPIP." + Environment.NewLine +
+         "  Network   : Extract TCP statistics and UDP send/receive events. You need to enable the provider Microsoft-Windows-TCPIP. TCP is an alias for Network." + Environment.NewLine +
          "  ThreadPool: Extract relevant data from .NET Runtime ThreadPool if available. ThreadingKeyword 0x10000 needs to be set for the Microsoft-Windows-DotNETRuntime ETW Provider during recording." + Environment.NewLine +
          "              Json Nodes: ThreadPool-PerProcessThreadPoolStarvations" + Environment.NewLine +
          "  TraceLog  : Extract Tracelogging events which are non manifest based ETW providers which emit their manifest at runtime to ETW data. These are all C# EventSource derived ETW providers, but you can also generate these events from C++." + Environment.NewLine +
@@ -187,7 +187,7 @@ namespace ETWAnalyzer.Commands
             Module,
             PMC,
             Dns,
-            TCP,
+            Network,
             Frequency,
             VirtualAlloc,
             ObjectRef,
@@ -227,7 +227,7 @@ namespace ETWAnalyzer.Commands
             { ExtractionOptions.Module,      () => new ModuleExtractor()       },
             { ExtractionOptions.PMC,         () => new PMCExtractor()          },
             { ExtractionOptions.Dns,         () => new DnsClientExtractor()    },
-            { ExtractionOptions.TCP,         () => new TCPExtractor()          },
+            { ExtractionOptions.Network,     () => new NetworkExtractor()      },
             { ExtractionOptions.Frequency,   () => new CpuFrequencyExtractor() },
             { ExtractionOptions.VirtualAlloc,() => new VirtualAllocExtractor() },
             { ExtractionOptions.ObjectRef,   () => new ObjectRefExtractor() },
@@ -397,6 +397,7 @@ namespace ETWAnalyzer.Commands
         /// <param name="args"></param>
         public ExtractCommand(string[] args):base(args)
         {
+            myExtractionEnumStringMap.Add("tcp", ExtractionOptions.Network);
         }
 
         /// <summary>
@@ -644,7 +645,7 @@ namespace ETWAnalyzer.Commands
                         extractors.Add(myExtractorFactory[ExtractionOptions.Module]());
                         extractors.Add(myExtractorFactory[ExtractionOptions.PMC]());
                         extractors.Add(myExtractorFactory[ExtractionOptions.Dns]());
-                        extractors.Add(myExtractorFactory[ExtractionOptions.TCP]());
+                        extractors.Add(myExtractorFactory[ExtractionOptions.Network]());
                         extractors.Add(myExtractorFactory[ExtractionOptions.Power]());
                         extractors.Add(myExtractorFactory[ExtractionOptions.ObjectRef]());
                         extractors.Add(myExtractorFactory[ExtractionOptions.VirtualAlloc]());

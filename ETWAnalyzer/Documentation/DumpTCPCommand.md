@@ -1,10 +1,10 @@
-﻿# -Dump Tcp
+# -Dump Tcp
 
 When you have recorded ETW data with *Microsoft-Windows-TCPIP* ETW provider you get with ETWAnalyzer after extraction with 
 
 ```
 ETWAnalyzer -extract All -fd xx.etl or 
-ETWAnalyzer -extract TCP xx.etl:
+ETWAnalyzer -extract Network xx.etl:
 ```
 
 After extraction you can dump TCP connection data with 
@@ -229,6 +229,4 @@ To capture sporadic network and other issues you can use since ETWController 2.5
 need to start ETWController and select the profile ```Longterm - Network``` to record files into the c:\ETL folder where a new file create every 10 minutes.
 Recording will stop automatically if the disk has less than 6 GB of free space. 
 
-## Open Points
-- UDP Traffic is currently not covered although it is also traced by the TCP provider
-- Transfer rates are currently also not covered by ETWAnalyzer.
+UDP traffic from the UdpEndpointSendMessages (1169) and UdpEndpointReceiveMessages (1170) events of the Microsoft-Windows-TCPIP provider is included in the Network extraction (`-extract network`, with `-extract tcp` kept as an alias). Like TCP it is aggregated per connection (socket endpoint lifetime, local/remote IP and port, process) in the `Network.UdpData.Connections` JSON node with connect (UdpBindEndpointComplete)/disconnect (UdpCloseEndpointBound) time, sent/received event counts and bytes and first/last send and receive time. Use [-dump Network](DumpNetworkCommand.md) to show TCP and UDP traffic.

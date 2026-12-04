@@ -2,6 +2,7 @@
 //// SPDX-License-Identifier:   MIT
 
 using ETWAnalyzer.Extract;
+using ETWAnalyzer.Extract.Network;
 using ETWAnalyzer.Extract.Network.Tcp;
 using ETWAnalyzer.Extract.Network.Tcp.Issues;
 using ETWAnalyzer.Infrastructure;
@@ -16,7 +17,7 @@ using static ETWAnalyzer.Extract.Network.Tcp.TcpStatistics;
 
 namespace ETWAnalyzer.Extractors.TCP
 {
-    internal class TCPExtractor : ExtractorBase
+    internal class NetworkExtractor : ExtractorBase
     {
         /// <summary>
         /// TCP data is stored as generic events which we parse
@@ -48,7 +49,7 @@ namespace ETWAnalyzer.Extractors.TCP
         /// </summary>
         readonly List<TcpRequestConnect> myConnections = new();
 
-        public TCPExtractor()
+        public NetworkExtractor()
         {
         }
 
@@ -59,13 +60,13 @@ namespace ETWAnalyzer.Extractors.TCP
 
         public override void Extract(ITraceProcessor processor, ETWExtract results)
         {
-            using var logger = new PerfLogger("Extract TCPExtractor");
+            using var logger = new PerfLogger("Extract NetworkExtractor");
             if (!myGenericEvents.HasResult)
             {
                 return;
             }
 
-            IGenericEvent[] events = myGenericEvents.Result.Events.Where(IsValidTcpEvent).OrderBy(x => x.Timestamp).ToArray();
+            IGenericEvent[] events = myGenericEvents.Result.Events.Where(IsValidNetworkEvent).OrderBy(x => x.Timestamp).ToArray();
             ExtractFromGenericEvents(results, events);
 
             ReleaseMemory();
@@ -90,6 +91,8 @@ namespace ETWAnalyzer.Extractors.TCP
         internal void ExtractFromGenericEvents(ETWExtract results, IGenericEvent[] events)
         {
             ConvertTcpEventsFromGenericEvents(results, events);
+
+            AggregateUdpConnections(results);
 
             ILookup<ulong, TcpRequestConnect> connectionsByTcb = myConnections.ToLookup(x => x.Tcb);  // Get new connection from connection attempts
 
@@ -571,6 +574,25 @@ namespace ETWAnalyzer.Extractors.TCP
             {
                 switch (ev.Id)
                 {
+                    case TcpETWConstants.UdpEndpointSendMessages:
+                        if (IsInTimeRange(ev.Timestamp))
+                        {
+                            myUdpEvents.Add(new UdpEndpointSendMessages(ev));
+                        }
+                        break;
+                    case TcpETWConstants.UdpEndpointReceiveMessages:
+                        if (IsInTimeRange(ev.Timestamp))
+                        {
+                            myUdpEvents.Add(new UdpEndpointReceiveMessages(ev));
+                        }
+                        break;
+                    case TcpETWConstants.UdpBindEndpointComplete:
+                        myUdpBinds.Add(new UdpBindEndpointComplete(ev));
+                        break;
+                    case TcpETWConstants.UdpCloseEndpointBound:
+                    case TcpETWConstants.UdpCloseEndpointUnBound:
+                        myUdpCloses.Add(new UdpCloseEndpoint(ev));
+                        break;
                     case TcpETWConstants.TcpDataTransferSendId:
                         if (IsInTimeRange(ev.Timestamp))
                         {
@@ -939,9 +961,113 @@ namespace ETWAnalyzer.Extractors.TCP
             }
         }
 
-        private bool IsValidTcpEvent(IGenericEvent ev)
+        private static bool IsValidNetworkEvent(IGenericEvent ev)
         {
             return ev.ProviderId == TcpETWConstants.Guid && ev.Fields != null;
+        }
+
+        /// <summary>
+        /// UDP send and receive events
+        /// </summary>
+        readonly List<UdpEndpointMessages> myUdpEvents = new();
+
+        /// <summary>
+        /// UDP endpoint bind events which are used as connection open time
+        /// </summary>
+        readonly List<UdpBindEndpointComplete> myUdpBinds = new();
+
+        /// <summary>
+        /// UDP endpoint close events which are used as connection close time
+        /// </summary>
+        readonly List<UdpCloseEndpoint> myUdpCloses = new();
+
+        /// <summary>
+        /// Build the bound lifetimes of all UDP endpoints. Endpoint pointers are reused after close.
+        /// Bind events start a lifetime. A close ends the open lifetime of the endpoint. A close of a bound endpoint
+        /// without a preceding bind belongs to an endpoint which was already bound at trace start.
+        /// Unbound endpoints never send or receive data, so their close events are ignored when nothing is open.
+        /// </summary>
+        Dictionary<ulong, List<UdpEndpointLifetime>> GetUdpEndpointLifetimes()
+        {
+            Dictionary<ulong, List<UdpEndpointLifetime>> lifetimes = new();
+
+            var lifecycle = myUdpBinds.Select(x => (x.Timestamp, x.Endpoint, Bind: true, WasBound: true))
+                                      .Concat(myUdpCloses.Select(x => (x.Timestamp, x.Endpoint, Bind: false, x.WasBound)))
+                                      .OrderBy(x => x.Timestamp);
+
+            foreach (var ev in lifecycle)
+            {
+                if (!lifetimes.TryGetValue(ev.Endpoint, out List<UdpEndpointLifetime> endpointLifetimes))
+                {
+                    endpointLifetimes = new();
+                    lifetimes.Add(ev.Endpoint, endpointLifetimes);
+                }
+
+                UdpEndpointLifetime last = endpointLifetimes.LastOrDefault();
+                if (ev.Bind)
+                {
+                    if (last != null && last.Close == null)  // missed close event. End previous lifetime at new bind.
+                    {
+                        last.Close = ev.Timestamp;
+                    }
+                    endpointLifetimes.Add(new UdpEndpointLifetime { Open = ev.Timestamp });
+                }
+                else if (last != null && last.Close == null)
+                {
+                    last.Close = ev.Timestamp;
+                }
+                else if (ev.WasBound)
+                {
+                    endpointLifetimes.Add(new UdpEndpointLifetime { Close = ev.Timestamp });
+                }
+            }
+
+            return lifetimes;
+        }
+
+        /// <summary>
+        /// Aggregate UDP send/receive events per bound endpoint lifetime, local/remote address and process.
+        /// </summary>
+        private void AggregateUdpConnections(ETWExtract results)
+        {
+            Dictionary<ulong, List<UdpEndpointLifetime>> lifetimes = GetUdpEndpointLifetimes();
+            Dictionary<(UdpEndpointLifetime, ulong, SocketConnection, SocketConnection, ETWProcessIndex), UdpConnection> connections = new();
+
+            foreach (UdpEndpointMessages udp in myUdpEvents)
+            {
+                ETWProcessIndex processIdx = GetProcessIndex(results, udp.Timestamp, udp.Pid, udp.EventProcessId);
+                UdpEndpointLifetime lifetime = lifetimes.TryGetValue(udp.Endpoint, out List<UdpEndpointLifetime> endpointLifetimes) ? endpointLifetimes.LastOrDefault(x => x.Contains(udp.Timestamp)) : null;
+                var key = (lifetime, udp.Endpoint, udp.LocalIpAndPort, udp.RemoteIpAndPort, processIdx);
+                if (!connections.TryGetValue(key, out UdpConnection connection))
+                {
+                    connection = new UdpConnection
+                    {
+                        Endpoint = udp.Endpoint,
+                        LocalIpAndPort = udp.LocalIpAndPort,
+                        RemoteIpAndPort = udp.RemoteIpAndPort,
+                        ProcessIdx = processIdx,
+                        TimeStampOpen = lifetime?.Open,
+                        TimeStampClose = lifetime?.Close,
+                    };
+                    connections.Add(key, connection);
+                    results.Network.UdpData.Connections.Add(connection);
+                }
+
+                if (udp is UdpEndpointSendMessages)
+                {
+                    connection.DatagramsSent++;
+                    connection.BytesSent += udp.NumBytes;
+                    connection.FirstSent ??= udp.Timestamp;
+                    connection.LastSent = udp.Timestamp;
+                }
+                else
+                {
+                    connection.DatagramsReceived++;
+                    connection.BytesReceived += udp.NumBytes;
+                    connection.FirstReceived ??= udp.Timestamp;
+                    connection.LastReceived = udp.Timestamp;
+                }
+            }
         }
 
 
@@ -1107,6 +1233,9 @@ namespace ETWAnalyzer.Extractors.TCP
             myReceiveEvents.Clear();
             myRetransmits.Clear();
             myConnections.Clear();
+            myUdpEvents.Clear();
+            myUdpBinds.Clear();
+            myUdpCloses.Clear();
             myKeepAlives.Clear();
             myTemplateChangedEvents.Clear();
             myTcpConnectionRundowns.Clear();

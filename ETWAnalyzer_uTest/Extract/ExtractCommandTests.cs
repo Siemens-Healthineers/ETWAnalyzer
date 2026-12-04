@@ -1,5 +1,6 @@
 ﻿using ETWAnalyzer.Commands;
 using ETWAnalyzer.Extractors;
+using ETWAnalyzer.Extractors.TCP;
 using ETWAnalyzer.Helper;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,19 @@ namespace ETWAnalyzer_uTest.Extract
 {
     public class ExtractCommandTests
     {
+        [Theory]
+        [InlineData("network")]
+        [InlineData("tcp")]
+        public void Network_Extractor_Accepts_Network_And_Tcp_Alias(string option)
+        {
+            ExtractCommand command = new(Array.Empty<string>());
+            List<ExtractorBase> extractors = new();
+
+            command.ConfigureExtractors(extractors, new List<string> { option });
+
+            Assert.IsType<NetworkExtractor>(Assert.Single(extractors));
+        }
+
         [Fact]
         public void Can_Generate_ChildCmdLine()
         {

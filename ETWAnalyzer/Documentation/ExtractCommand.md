@@ -32,7 +32,7 @@ Besides ```All``` the following extractors are available:
 |             |               This uses default.stacktags and GCAndJit.stacktags. For each process the GC and JIT overhead is printed extra while the default stacktags contain implicitly GC and JIT also.|
 |             |  Json Nodes: SpecialStackTags-UsedStackTagFiles,Stats...|
 |             |               There you can configure with the ETWAnalyzer\Configuration\Special.stacktags to trend e.g. specific methods over one or more testruns to find regression issues or when an issue did start occurring.|
-|  TCP        | Extract TCP statistic per connection. You need to enable the provider Microsoft-Windows-TCPIP.  |
+|  Network    | Extract TCP statistics and UDP send/receive events. You need to enable the provider Microsoft-Windows-TCPIP. `TCP` is an alias for `Network`. |
 |  ThreadPool | Extract relevant data from .NET Runtime ThreadPool if available. ThreadingKeyword 0x10000 needs to be set for the Microsoft-Windows-DotNETRuntime ETW Provider during recording.|
 |             | Json Nodes: ThreadPool-PerProcessThreadPoolStarvations|
 |  VirtualAlloc | Extract VirtualAlloc events to find large memory leaks. The Kernel provider VirtualAlloc must be enabled during recording.|
@@ -45,7 +45,7 @@ you can add the ```-keep``` command line option.
 You can use multiple extractors by listing their names, separated by spaces, in the command line. If you don't specify a symbol server, ETWAnalyzer will use the already downloaded and cached symbols. This can speed up 
 extraction if you're certain that no new symbols will be resolved.
 ```
-ETWAnalyzer -extract CPU TCP DNS -fd c:\issue1\xxx.etl
+ETWAnalyzer -extract CPU Network DNS -fd c:\issue1\xxx.etl
 ```
 
 ## Using your own Symbol Server
@@ -76,7 +76,7 @@ To make the JSON files more readable, you can add the `-Indent` option, which wi
 By default the whole trace is extracted. With `-extractRegion` you can extract the event based data only for one or more
 trace relative time regions. The times are given in seconds since trace/session start as start/end pairs:
 ```
-ETWAnalyzer -extract CPU Disk File TCP -fd c:\issue1\xxx.etl -extractRegion 1.0 2.0 3.0 4.0
+ETWAnalyzer -extract CPU Disk File Network -fd c:\issue1\xxx.etl -extractRegion 1.0 2.0 3.0 4.0
 ```
 This produces one extract file per region where the region is appended to the file name:
 ```
@@ -85,9 +85,9 @@ xxx_Time_3.0-4.0.json7z
 ```
 An end value prefixed with `+` is treated as a duration relative to its start time, so the following extracts the region 1.0 - 3.0 seconds:
 ```
-ETWAnalyzer -extract CPU Disk File TCP -fd c:\issue1\xxx.etl -extractRegion 1.0 +2
+ETWAnalyzer -extract CPU Disk File Network -fd c:\issue1\xxx.etl -extractRegion 1.0 +2
 ```
-All event based extractors (CPU, Disk, File, TCP, Stacktag, Exception, Dns, ObjectRef, VirtualAlloc, ThreadPool, PMC, Memory and TraceLog) honor the time region.
+All event based extractors (CPU, Disk, File, Network, Stacktag, Exception, Dns, ObjectRef, VirtualAlloc, ThreadPool, PMC, Memory and TraceLog) honor the time region.
 Extractors which describe the machine/trace as a whole (e.g. Module, Power) have no per event time information and are therefore
 extracted unfiltered and contained in every region file. Each extracted Json additionally contains the properties `ExtractStartTime` and
 `ExtractEndTime` which describe the absolute start/end time of the extracted region. These can also be printed via 

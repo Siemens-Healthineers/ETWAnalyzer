@@ -133,6 +133,14 @@ namespace ETWAnalyzer.Commands.MCPServer.Tools
             return ExecuteDumpCommand(DumpCommands.TCP, arguments);
         }
 
+        [McpServerTool(Name = "etw_dump_network")]
+        [Description("Dump TCP and UDP traffic per connection with protocol, sent/received packets, bytes and connect/disconnect times from loaded files.")]
+        public static string DumpNetwork(
+            [Description("Arguments for the Network dump command (e.g. '-Protocol UDP -pn chrome.exe -Details -SortBy TotalSize')")] string arguments = "")
+        {
+            return ExecuteDumpCommand(DumpCommands.Network, arguments);
+        }
+
         [McpServerTool(Name = "etw_dump_marker")]
         [Description("Dump ETW marker events from loaded files. Useful for correlating custom events with trace timelines.")]
         public static string DumpMarker(
@@ -219,7 +227,7 @@ namespace ETWAnalyzer.Commands.MCPServer.Tools
                      "The returned text lists the produced extract file paths.")]
         public static string Extract(
             [Description("Path to the input .etl/.7z/.zip file or a directory containing such files.")] string etlFile,
-            [Description("Space separated list of extractors to run e.g. 'All', 'Default' or 'CPU Disk File TCP Stacktag'. Default: 'All'.")] string extractors = "All",
+            [Description("Space separated list of extractors to run e.g. 'All', 'Default' or 'CPU Disk File Network Stacktag'. Use TCP as an alias for Network. Default: 'All'.")] string extractors = "All",
             [Description("Symbol server. Default is Microsoft. There are shortcuts defined in ETWAnalyzer.dll.config und SymbolServerxx xml nodes.")] string symbolServer = "MS",
             [Description("Optional additional -extract arguments e.g. '-keeptemp -outdir C:\\Extract'.")] string arguments = "")
         {
@@ -234,7 +242,7 @@ namespace ETWAnalyzer.Commands.MCPServer.Tools
         public static string ExtractTimeRange(
             [Description("Path to the input .etl/.7z/.zip file or a directory containing such files.")] string etlFile,
             [Description("Space separated start/end pairs in seconds since trace start e.g. '1.0 2.0 3.0 4.0' extracts the regions 1.0-2.0 and 3.0-4.0. An end value prefixed with + is a duration relative to its start, e.g. '1.0 +2' extracts the region 1.0-3.0.")] string regions,
-            [Description("Space separated list of extractors to run. Default: 'CPU Disk File TCP Stacktag'.")] string extractors = "CPU Disk File TCP Stacktag",
+            [Description("Space separated list of extractors to run. Use TCP as an alias for Network. Default: 'CPU Disk File Network Stacktag'.")] string extractors = "CPU Disk File Network Stacktag",
             [Description("Symbol server. Default is Microsoft. There are shortcuts defined in ETWAnalyzer.dll.config und SymbolServerxx xml nodes.")] string symbolServer = "MS",
             [Description("Optional additional -extract arguments e.g. '-keeptemp -outdir C:\\Extract'.")] string arguments = "")
         {
@@ -319,7 +327,7 @@ namespace ETWAnalyzer.Commands.MCPServer.Tools
         /// concurrently, running each job in its own process avoids the resulting crashes.
         /// </summary>
         /// <param name="etlFile">Input .etl/.7z/.zip file or directory.</param>
-        /// <param name="extractors">Space separated extractor names (e.g. "All" or "CPU Disk File TCP Stacktag").</param>
+        /// <param name="extractors">Space separated extractor names (e.g. "All" or "CPU Disk File Network Stacktag").</param>
         /// <param name="symbolServer">Symbol server. Either a predefined name from or the usual symbol server declaration.</param>
         /// <param name="regions">Optional space separated -extractRegion start/end pairs, or null to extract the whole trace.</param>
         /// <param name="arguments">Optional additional -extract arguments.</param>

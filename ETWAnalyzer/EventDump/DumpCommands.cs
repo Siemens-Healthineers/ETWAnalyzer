@@ -105,6 +105,11 @@ namespace ETWAnalyzer.EventDump
         TCP,
 
         /// <summary>
+        /// Dump TCP and UDP data
+        /// </summary>
+        Network,
+
+        /// <summary>
         /// Dump Handle Object Reference Data
         /// </summary>
         ObjectRef,

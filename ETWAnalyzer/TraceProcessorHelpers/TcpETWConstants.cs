@@ -164,6 +164,62 @@ namespace ETWAnalyzer.TraceProcessorHelpers
         public const int TcpDisconnectTcbRtoTimeout = 1046;
 
         /// <summary>
+        /// UDP datagrams sent by an endpoint.
+        /// Fields: Endpoint:Pointer, NumMessages:UInt32, NumBytes:UInt32, LocalSockAddrLength:UInt32, LocalSockAddr:Binary, RemoteSockAddrLength:UInt32, RemoteSockAddr:Binary, Pid:UInt32, ProcessStartKey:UInt64
+        /// </summary>
+        public const int UdpEndpointSendMessages = 1169;
+
+        /// <summary>
+        /// UDP datagrams received by an endpoint.
+        /// Fields: Endpoint:Pointer, NumMessages:UInt32, NumBytes:UInt32, LocalSockAddrLength:UInt32, LocalSockAddr:Binary, RemoteSockAddrLength:UInt32, RemoteSockAddr:Binary, Pid:UInt32, ProcessStartKey:UInt64
+        /// </summary>
+        public const int UdpEndpointReceiveMessages = 1170;
+
+        /// <summary>
+        /// UDP endpoint (socket) was created. Not used because the endpoint has no address yet. It is always followed by UdpBindEndpointComplete when the socket is used.
+        /// Fields: Endpoint:Pointer, Status:UInt32, ProcessId:UInt32, CompartmentId:UInt32, AddressFamily:UInt32, ProcessStartKey:UInt64
+        /// </summary>
+        public const int UdpCreateEndpointComplete = 1391;
+
+        /// <summary>
+        /// UDP endpoint was bound to a local address. Used as UDP connection open time.
+        /// Fields: LocalAddressLength:UInt32, LocalAddress:Binary, Status:UInt32, Endpoint:Pointer, Pid:UInt32, ProcessStartKey:UInt64
+        /// </summary>
+        public const int UdpBindEndpointComplete = 1396;
+
+        /// <summary>
+        /// Bound UDP endpoint was closed. Used as UDP connection close time.
+        /// Fields: LocalAddressLength:UInt32, LocalAddress:Binary, Status:UInt32, Endpoint:Pointer
+        /// </summary>
+        public const int UdpCloseEndpointBound = 1397;
+
+        /// <summary>
+        /// Never bound UDP endpoint was closed. Such endpoints never send or receive data.
+        /// Fields: LocalAddressLength:UInt32, LocalAddress:Binary, Status:UInt32, Endpoint:Pointer
+        /// </summary>
+        public const int UdpCloseEndpointUnBound = 1398;
+
+        /// <summary>
+        /// UDP endpoint pointer
+        /// </summary>
+        public const string EndpointField = "Endpoint";
+
+        /// <summary>
+        /// Number of UDP datagrams
+        /// </summary>
+        public const string NumMessagesField = "NumMessages";
+
+        /// <summary>
+        /// UDP local socket address
+        /// </summary>
+        public const string LocalSockAddrField = "LocalSockAddr";
+
+        /// <summary>
+        /// UDP remote socket address
+        /// </summary>
+        public const string RemoteSockAddrField = "RemoteSockAddr";
+
+        /// <summary>
         /// Transfer Control block
         /// </summary>
         public const string TcbField = "Tcb";

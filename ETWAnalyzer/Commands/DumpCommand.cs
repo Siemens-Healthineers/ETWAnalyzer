@@ -425,6 +425,42 @@ namespace ETWAnalyzer.Commands
         "       -Tcb 0xdddddd              Filter by \"connection\" which is actually the Transfer Control Block pointer. Its value can be reused for new connections." + Environment.NewLine 
         ;
 
+        static readonly string NetworkHelpStringHeader =
+        "  Network -filedir/fd Extract\\ or xx.json7z [-Protocol TCP/UDP] [-IpPort xx] [-SourceIpPort xx] [-RemoteIpPort xx] [-TopN dd nn] [-SortBy ReceivedCount/SentCount/ReceivedSize/SentSize/TotalCount/TotalSize/ConnectTime/DisconnectTime/FirstSentTime/LastSentTime/FirstReceivedTime/LastReceivedTime]" + Environment.NewLine +
+        "       [-MinMaxSentBytes xx yy] [-MinMaxReceivedBytes xx yy] [-MinMaxBytes xx yy] [-MinMaxSentPackets xx yy] [-MinMaxReceivedPackets xx yy] [-MinMaxPackets xx yy] [-MinMaxLastSentS xx yy] [-MinMaxLastReceivedS xx yy]" + Environment.NewLine +
+        "       [-MinMaxConnect xx yy] [-MinMaxDisconnect xx yy] [-MinMaxConnectionDurationS xx yy] [-MinMaxFirstSentS xx yy] [-MinMaxFirstReceivedS xx yy] [-Endpoint 0xdddd] [-Details] [-Column xx;yy]" + Environment.NewLine +
+        "       [-TimeFmt s,Local,LocalTime,UTC,UTCTime,Here,HereTime] [-TimeDigits d] [-csv xx.csv] [-NoCSVSeparator] [-NoCmdLine] [-NoDigitSep] [-Clip] [-TestsPerRun dd -SkipNTests dd] [-TestRunIndex dd -TestRunCount dd] [-MinMaxMsTestTimes xx-yy ...] [-ProcessName/pn xx.exe(pid)] " + Environment.NewLine +
+        "       [-NewProcess 0/1/-1/-2/2] [-PlainProcessNames] [-CmdLine string] [-recursive] [-ZeroTime/zt Marker/First/Last/ProcessStart filter] [-ZeroProcessName/zpn filter] [-ShowTotal [File/None]] [-GroupBy [SourceIpPortRemoteIp/SourceIpRemoteIp]] [-ProcessFmt timefmt] " + Environment.NewLine;
+
+        static readonly string NetworkOptionsHelpString =
+        "       -Protocol TCP/UDP          Show only TCP or UDP connections. Default is TCP and UDP." + Environment.NewLine +
+        "       -IpPort xx                 Filter for substrings in the combined source+destination IP and port (no separator). Supports * ? wildcards, ; for multiple and ! to exclude." + Environment.NewLine +
+        "       -SourceIpPort xx           Filter matching only the source (local) IP:port, e.g. -SourceIpPort 10.1.221.12:* or -SourceIpPort *:5000." + Environment.NewLine +
+        "       -RemoteIpPort xx           Filter matching only the remote (destination) IP:port, e.g. -RemoteIpPort *:53." + Environment.NewLine +
+        "       -ShowTotal [File,None]     Show totals per file. Default is File. None will turn off totals." + Environment.NewLine +
+        "       -GroupBy [SourceIpPortRemoteIp,SourceIpRemoteIp]  Aggregate connections. SourceIpPortRemoteIp groups by source IP:port and remote IP regardless of the target port (sourceIP:port -> targetIP:*)." + Environment.NewLine +
+        "                                  SourceIpRemoteIp groups by source IP and remote IP regardless of source and remote port (sourceIP:* -> remote:*). Byte/packet counts are summed. TCP and UDP are never grouped together." + Environment.NewLine +
+        "       -TopN dd nn                Show top n connection by current sort order" + Environment.NewLine +
+       $"       -SortBy [...]              Default sort order is total bytes. Valid sort orders are {String.Join("/", DumpNetwork.SupportedSortOrders)}" + Environment.NewLine +
+        "       -Column xx;yy              Enable specific columns which are printed or exclude them by prepending them with !, or use + to add columns to default columns. Column wildards are supported." + Environment.NewLine +
+       $"                                  Valid column names are {String.Join(";", DumpNetwork.ColumnNames)}" + Environment.NewLine +
+        "       -MinMax/SentBytes/Received/Bytes xx yy Filter connections which have sent (-MinMaxSentBytes)/received (-MinMaxReceivedBytes)/sent+received (-MinMaxBytes) xx-yy bytes during trace session." + Environment.NewLine +
+        "       -MinMax/Sent/Received/Packets xx yy  Filter sent (-MinMaxSentPackets), received (-MinMaxReceivedPackets) and send+receive (-MinMaxPackets) packet counts during trace session." + Environment.NewLine +
+        "       -MinMaxLast/Sent/ReceivedS xx yy Filter connections for last send (-MinMaxLastSentS)/receive (-MinMaxLastReceivedS) time in s. Use -MinMaxLastReceivedS 0 0 to find connections which have received no data." + Environment.NewLine +
+        "       -MinMaxConnect/Disconnect xx yy Connect/Disconnect time filter in ETW session time in seconds. Use -MinMaxDisconnect 0 0 to find connections/sockets which are still open." + Environment.NewLine +
+        "                                  Use -MinMaxConnect 0 0 to find connections/sockets which were already open when tracing was started." + Environment.NewLine +
+        "       -MinMaxConnectionDurationS xx yy Filter connections by lifetime (connect to disconnect) in seconds. Missing disconnect time is replaced by trace end." + Environment.NewLine +
+        "       -MinMaxFirst/Sent/ReceivedS xx yy Filter connections for first send (-MinMaxFirstSentS)/receive (-MinMaxFirstReceivedS) time in s. Only UDP has first send/receive times. TCP connections have 0." + Environment.NewLine +
+        "       -Endpoint 0xdddd           Filter by UDP endpoint/TCP TCB pointer. Supports * ? wildcards. -Tcb is an alias. Pointers are reused by the OS for new connections." + Environment.NewLine +
+        "       -Details                   Show connect/disconnect time, connection duration in s (only when connect and disconnect time exist), first/last send and receive time and the UDP endpoint/TCP TCB pointer." + Environment.NewLine;
+
+        static readonly string NetworkHelpString = NetworkHelpStringHeader +
+        "       Print TCP and UDP traffic per connection with a Protocol column. To see data you need to enable the Microsoft-Windows-TCPIP ETW provider and extract with -extract Network." + Environment.NewLine +
+        "       Data is sorted by total bytes by default. Use -dump TCP for TCP specific data like retransmissions, TCP templates or connection statistics." + Environment.NewLine +
+        "       TCP connect/disconnect time is the connection open/close time. UDP connect/disconnect time is the UdpBindEndpointComplete/UdpCloseEndpointBound time of the socket." + Environment.NewLine +
+        "       UDP packet counts are the number of UdpEndpointSendMessages/UdpEndpointReceiveMessages events. FirstSent/FirstReceived times are only available for UDP." + Environment.NewLine +
+        NetworkOptionsHelpString;
+
         static readonly string ObjectRefHelpStringHeader =
         "  ObjectRef -filedir/fd Extract\\ or xx.json7z" + Environment.NewLine +
         "             [-TimeFmt s,Local,LocalTime,UTC,UTCTime,Here,HereTime] [-TimeDigits d] [-csv xx.csv] [-NoCSVSeparator] [-NoCmdLine] [-NoDigitSep] [-Clip] [-TestsPerRun dd -SkipNTests dd] [-TestRunIndex dd -TestRunCount dd] [-MinMaxMsTestTimes xx-yy ...] [-ProcessName/pn xx.exe(pid)] " + Environment.NewLine +
@@ -702,6 +738,20 @@ namespace ETWAnalyzer.Commands
         "[green]Dump all all client retransmission events sorted by delay and omit connections which have no retransmissions in output.[/green]" + Environment.NewLine +
         " ETWAnalyzer -fd xx.json7z -dump Tcp -OnlyClientRetransmit -MinMaxRetransCount 1 -ShowRetransmit -SortRetransmitBy Delay" + Environment.NewLine ;
 
+        static readonly string NetworkExamples = ExamplesHelpString +
+        "[green]Dump all TCP and UDP connections sorted by total bytes.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network" + Environment.NewLine +
+        "[green]Dump all DNS traffic with connect/disconnect and first/last send and receive times in WPA time.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network -RemoteIpPort *:53 -Details -TimeFmt s" + Environment.NewLine +
+        "[green]Dump only UDP connections.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network -Protocol UDP" + Environment.NewLine +
+        "[green]Dump connections which have sent data but never received anything.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network -MinMaxSentPackets 1 -MinMaxReceivedPackets 0 0" + Environment.NewLine +
+        "[green]Show TCP and UDP traffic of one process with connect/disconnect times in WPA time.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network -pn chrome.exe -Details -TimeFmt s" + Environment.NewLine +
+        "[green]Show the top 10 remote IPs by total traffic aggregated per protocol.[/green]" + Environment.NewLine +
+        " ETWAnalyzer -fd xx.json7z -dump Network -GroupBy SourceIpRemoteIp -SortBy TotalSize -TopN 10" + Environment.NewLine;
+
         static readonly string ObjectRefExamples = ExamplesHelpString +
         "[green]Dump all Handle Create/Duplicate/Close/AddRef/ReleaseRef/FileMap/FileUnmap events.[/green]" + Environment.NewLine +
         " ETWAnalyzer -fd xx.json7z -dump ObjectRef" + Environment.NewLine +
@@ -782,6 +832,7 @@ namespace ETWAnalyzer.Commands
             LBRHelpStringHeader + 
             MarkHelpStringHeader + 
             MemoryHelpStringHeader +
+            NetworkHelpStringHeader +
             ObjectRefHelpStringHeader + 
             VirtualAllocHelpStringHeader +
             PMCHelpStringHeader +
@@ -868,6 +919,10 @@ namespace ETWAnalyzer.Commands
             ClientResetTime,
             Post,
             Inject,
+
+            // UDP sort orders
+            FirstSentTime,
+            FirstReceivedTime,
 
 
             // Retransmit Orders
@@ -1154,6 +1209,11 @@ namespace ETWAnalyzer.Commands
         /// TCP only: aggregate connections by target IP or source+target IP. See <see cref="GroupByModes"/>.
         /// </summary>
         public GroupByModes GroupByMode { get; private set; } = GroupByModes.None;
+
+        /// <summary>
+        /// Network only: dumped protocols set by -Protocol TCP/UDP. Default is TCP and UDP.
+        /// </summary>
+        public DumpNetwork.NetworkProtocols NetworkProtocol { get; private set; } = DumpNetwork.NetworkProtocols.All;
         
         // Dump Memory specific Flags
         public bool TotalMemory { get; private set; }
@@ -1274,6 +1334,16 @@ namespace ETWAnalyzer.Commands
         public MinMaxRange<double> MinMaxReceiveRateMBps { get; private set; } = new();
 
         public MinMaxRange<double> MinMaxSentS { get; private set; } = new();
+
+        /// <summary>
+        /// Network only: filter by first send time in ETW session seconds (-MinMaxFirstSentS).
+        /// </summary>
+        public MinMaxRange<double> MinMaxFirstSentS { get; private set; } = new();
+
+        /// <summary>
+        /// Network only: filter by first receive time in ETW session seconds (-MinMaxFirstReceivedS).
+        /// </summary>
+        public MinMaxRange<double> MinMaxFirstReceivedS { get; private set; } = new();
 
         public MinMaxRange<ulong> MinMaxBytes { get; private set; } = new();
 
@@ -1643,7 +1713,8 @@ namespace ETWAnalyzer.Commands
                         RemoteIpPortFilter =    new KeyValuePair<string, Func<string, bool>>(remoteIpPortFilter, Matcher.CreateMatcher(remoteIpPortFilter));
                         break;
                     case "-tcb":
-                        string tcpFilter = GetNextNonArg("-tcb");
+                    case "-endpoint":
+                        string tcpFilter = GetNextNonArg(curArg);
                         TcbFilter =             new KeyValuePair<string, Func<string, bool>>(tcpFilter, Matcher.CreateMatcher(tcpFilter));
                         break;
                     case "-object":
@@ -1683,6 +1754,11 @@ namespace ETWAnalyzer.Commands
                         string groupBy = GetNextNonArg("-groupby");
                         ParseEnum<GroupByModes>("GroupBy values", groupBy,
                                              () => { GroupByMode = (GroupByModes)Enum.Parse(typeof(GroupByModes), groupBy, true); });
+                        break;
+                    case "-protocol":
+                        string protocol = GetNextNonArg("-protocol");
+                        ParseEnum<DumpNetwork.NetworkProtocols>("Protocol", protocol,
+                                             () => { NetworkProtocol = (DumpNetwork.NetworkProtocols)Enum.Parse(typeof(DumpNetwork.NetworkProtocols), protocol, true); });
                         break;
                     case "-showprocess":
                         ShowProcess = true;
@@ -1733,6 +1809,12 @@ namespace ETWAnalyzer.Commands
                         break;
                     case "-minmaxlastsents":
                         MinMaxSentS = GetDoubleRange("-minmaxlastsents", Units.SameUnit);
+                        break;
+                    case "-minmaxfirstsents":
+                        MinMaxFirstSentS = GetDoubleRange("-minmaxfirstsents", Units.SameUnit);
+                        break;
+                    case "-minmaxfirstreceiveds":
+                        MinMaxFirstReceivedS = GetDoubleRange("-minmaxfirstreceiveds", Units.SameUnit);
                         break;
                     case "-minmaxclientresets":
                         MinMaxClientResetS = GetDoubleRange("-minmaxclientresets", Units.SameUnit);
@@ -2085,6 +2167,9 @@ namespace ETWAnalyzer.Commands
                     case "tcp":
                         myCommand = DumpCommands.TCP;
                         break;
+                    case "network":
+                        myCommand = DumpCommands.Network;
+                        break;
                     case "objectref":
                         myCommand = DumpCommands.ObjectRef;
                         break;
@@ -2126,6 +2211,7 @@ namespace ETWAnalyzer.Commands
             HashSet<string> allowedColumnNames = myCommand switch
             {
                 DumpCommands.TCP => new HashSet<string>(DumpTcp.ColumnNames, StringComparer.OrdinalIgnoreCase),
+                DumpCommands.Network => new HashSet<string>(DumpNetwork.ColumnNames, StringComparer.OrdinalIgnoreCase),
                 DumpCommands.Process => new HashSet<string>(DumpProcesses.ColumnNames, StringComparer.OrdinalIgnoreCase),
                 DumpCommands.File => new HashSet<string>(DumpFile.ColumnNames, StringComparer.OrdinalIgnoreCase),
                 DumpCommands.Disk => new HashSet<string>(DumpDisk.ColumnNames, StringComparer.OrdinalIgnoreCase),
@@ -2269,6 +2355,9 @@ namespace ETWAnalyzer.Commands
                         break;
                     case DumpCommands.TCP:
                         lret = TcpExamples + Environment.NewLine + TcpHelpString;
+                        break;
+                    case DumpCommands.Network:
+                        lret = NetworkExamples + Environment.NewLine + NetworkHelpString;
                         break;
                     case DumpCommands.ObjectRef:
                         lret = ObjectRefExamples + Environment.NewLine + ObjectRefHelpString;
@@ -2941,6 +3030,60 @@ namespace ETWAnalyzer.Commands
                             ZeroTimeProcessNameFilter = ZeroTimeProcessNameFilter,
                         };
                         break;
+                    case DumpCommands.Network:
+                        myCurrentDumper = new DumpNetwork
+                        {
+                            CommandArguments = myConsoleCommandArgs,
+                            FileOrDirectoryQueries = FileOrDirectoryQueries,
+                            ShowFullFileName = ShowFullFileName,
+                            Recursive = mySearchOption,
+                            TestsPerRun = TestsPerRun,
+                            SkipNTests = SkipNTests,
+                            TestRunIndex = TestRunIndex,
+                            TestRunCount = TestRunCount,
+                            LastNDays = LastNDays,
+                            MinMaxMsTestTimes = MinMaxMsTestTimes,
+                            CSVFile = CSVFile,
+                            NoCSVSeparator = NoCSVSeparator,
+                            ProcessNameFilter = ProcessNameFilter,
+                            ProcessNameFilterSet = ProcessNameFilterSet,
+                            ProcessFormatOption = ProcessFormat,
+                            CommandLineFilter = CmdLineFilter,
+                            NewProcessFilter = NewProcess,
+                            UsePrettyProcessName = UsePrettyProcessName,
+                            TimeFormatOption = TimeFormat,
+                            TimePrecision = TimeDigits,
+                            ColumnConfiguration = ColumnConfiguration,
+                            MergeColumnConfig = MergeColumnConfig,
+                            ShowTotal = ShowTotal,
+                            GroupBy = GroupByMode,
+                            Protocols = NetworkProtocol,
+                            NoCmdLine = NoCmdLine,
+                            TopN = TopN,
+                            ShowDetails = ShowDetails,
+                            IpPortFilter = IpPortFilter,
+                            SourceIpPortFilter = SourceIpPortFilter,
+                            RemoteIpPortFilter = RemoteIpPortFilter,
+                            SortOrder = SortOrder,
+                            MinMaxSentBytes = MinMaxSentBytes,
+                            MinMaxReceivedBytes = MinMaxReceivedBytes,
+                            MinMaxBytes = MinMaxBytes,
+                            MinMaxSentPackets = MinMaxSentPackets,
+                            MinMaxReceivedPackets = MinMaxReceivedPackets,
+                            MinMaxPackets = MinMaxPackets,
+                            MinMaxSentS = MinMaxSentS,
+                            MinMaxReceivedS = MinMaxReceivedS,
+                            MinMaxConnect = MinMaxConnect,
+                            MinMaxDisconnect = MinMaxDisconnect,
+                            MinMaxConnectionDurationS = MinMaxConnectionDurationS,
+                            MinMaxFirstSentS = MinMaxFirstSentS,
+                            MinMaxFirstReceivedS = MinMaxFirstReceivedS,
+                            EndpointFilter = TcbFilter,
+                            ZeroTimeMode = ZeroTimeMode,
+                            ZeroTimeFilter = ZeroTimeFilter,
+                            ZeroTimeProcessNameFilter = ZeroTimeProcessNameFilter,
+                        };
+                        break;
                     case DumpCommands.ObjectRef:
                         myCurrentDumper = new DumpObjectRef
                         {
@@ -3112,6 +3255,7 @@ namespace ETWAnalyzer.Commands
                     SortRetransmitContext => DumpTcp.SupportRetransmitSortOrders,
                     _ => DumpTcp.SupportedSortOrders,
                 },
+                DumpCommands.Network => DumpNetwork.SupportedSortOrders,
                 DumpCommands.VirtualAlloc => DumpVirtualAlloc.ValidSortOrders,
 
                 DumpCommands.TraceLog => DumpTraceLog.ValidSortOrders,

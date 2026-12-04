@@ -13,6 +13,7 @@ using Xunit;
 using System.Net;
 using Microsoft.Windows.EventTracing.Processes;
 using System.Security.Cryptography;
+using ETWAnalyzer.Extract.Network;
 using ETWAnalyzer.Extract.Network.Tcp;
 using ETWAnalyzer.Infrastructure;
 using System.IO;
@@ -23,7 +24,7 @@ using ETWAnalyzer_uTest.TestInfrastructure;
 
 namespace ETWAnalyzer_uTest.Extractors
 {
-    public class TcpExtractorTests
+    public class NetworkExtractorTests
     {
         enum TCB : long
         {
@@ -76,6 +77,62 @@ namespace ETWAnalyzer_uTest.Extractors
             S_1500 = 1500,
             S_2000 = 2000,
             S_3000 = 3000,
+        }
+
+        [Fact]
+        public void Udp_Send_And_Receive_Events_Are_Aggregated_Per_Connection()
+        {
+            StaticTraceProcessorContext.MetaData = new TraceMetaDataMock();
+            ETWExtract extract = CreateExtract();
+            NetworkExtractor extractor = new();
+
+            const string Local = "10.10.10.10:5000";
+            const string Dns = "20.20.20.20:53";
+            const string Other = "30.30.30.30:123";
+
+            IGenericEvent[] events = new[]
+            {
+                CreateUdpEvent(Time.T0_1, TcpETWConstants.UdpEndpointSendMessages,    Pid.SettingsHost, 0x1000, 1, 64,  Local, Dns),
+                CreateUdpEvent(Time.T0_2, TcpETWConstants.UdpEndpointReceiveMessages, Pid.SettingsHost, 0x1000, 0, 128, Local, Dns),
+                CreateUdpEvent(Time.T0_3, TcpETWConstants.UdpEndpointSendMessages,    Pid.SettingsHost, 0x1000, 1, 36,  Local, Dns),
+                CreateUdpEvent(Time.T0_4, TcpETWConstants.UdpEndpointReceiveMessages, Pid.SettingsHost, 0x1000, 0, 72,  Local, Dns),
+                CreateUdpEvent(Time.T0_5, TcpETWConstants.UdpEndpointSendMessages,    Pid.SettingsHost, 0x1000, 1, 48,  Local, Other),
+            };
+
+            extractor.ExtractFromGenericEvents(extract, events);
+
+            void VerifyUdp(IETWExtract iExtract)
+            {
+                IReadOnlyList<IUdpConnection> connections = iExtract.Network.UdpData.Connections;
+                Assert.Equal(2, connections.Count);
+
+                IUdpConnection dns = connections.Single(x => x.RemoteIpAndPort.ToString() == Dns);
+                Assert.Equal(0x1000ul, dns.Endpoint);
+                Assert.Equal(Local, dns.LocalIpAndPort.ToString());
+                Assert.Equal("SettingsHost.exe", iExtract.GetProcess(dns.ProcessIdx).ProcessName);
+                Assert.Equal(2, dns.DatagramsSent);
+                Assert.Equal(100ul, dns.BytesSent);
+                Assert.Equal(2, dns.DatagramsReceived);
+                Assert.Equal(200ul, dns.BytesReceived);
+                Assert.Equal((long)Time.T0_1, dns.FirstSent.Value.Ticks);
+                Assert.Equal((long)Time.T0_3, dns.LastSent.Value.Ticks);
+                Assert.Equal((long)Time.T0_2, dns.FirstReceived.Value.Ticks);
+                Assert.Equal((long)Time.T0_4, dns.LastReceived.Value.Ticks);
+
+                IUdpConnection other = connections.Single(x => x.RemoteIpAndPort.ToString() == Other);
+                Assert.Equal(1, other.DatagramsSent);
+                Assert.Equal(48ul, other.BytesSent);
+                Assert.Equal(0, other.DatagramsReceived);
+                Assert.Null(other.FirstReceived);
+                Assert.Null(other.LastReceived);
+            }
+
+            VerifyUdp(extract);
+
+            using MemoryStream stream = new();
+            ExtractSerializer.Serialize(stream, extract);
+            stream.Position = 0;
+            VerifyUdp(ExtractSerializer.Deserialize<ETWExtract>(stream));
         }
 
         IGenericEvent CreateConnect(Time timeStampTicks, Pid pid, TCB tcb, string srcIpPort, string dstIpPort)
@@ -176,7 +233,7 @@ namespace ETWAnalyzer_uTest.Extractors
         [Fact]
         public void CorrectlyAssignRetransmits_To_First_SentPacket()
         {
-            TCPExtractor extractor = new TCPExtractor();
+            NetworkExtractor extractor = new NetworkExtractor();
             ETWExtract extract = CreateExtract();
 
             const string Remote1 = "20.20.20.20:40000";
@@ -225,7 +282,7 @@ namespace ETWAnalyzer_uTest.Extractors
         [Fact]
         public void Can_ExtractConnection_With_Failed_Connects()
         {
-            TCPExtractor extractor = new TCPExtractor();
+            NetworkExtractor extractor = new NetworkExtractor();
             ETWExtract extract = CreateExtract();
 
             const string Remote1 = "20.20.20.20:40000";
@@ -271,7 +328,7 @@ namespace ETWAnalyzer_uTest.Extractors
         [Fact]
         public void Can_ExtractConnection_With_Retransmits()
         {
-            TCPExtractor extractor  = new TCPExtractor();
+            NetworkExtractor extractor  = new NetworkExtractor();
             ETWExtract extract = CreateExtract();
 
             const string Remote1 = "20.20.20.20:40000";
@@ -420,6 +477,95 @@ namespace ETWAnalyzer_uTest.Extractors
             return mockEvent;
         }
 
+        static IGenericEvent CreateUdpEvent(Time timeStampTicks, int eventId, Pid pid, long endpoint, uint numMessages, uint numBytes, string localIpPort, string remoteIpPort)
+        {
+            Mock<IGenericEvent> ev = CreateEvent(timeStampTicks, eventId, pid, out Mock<IGenericEventFieldList> fields);
+            ev.Setup(x => x.ProcessId).Returns(0u);
+
+            void SetupField(string name, Action<Mock<IGenericEventField>> setup)
+            {
+                var field = new Mock<IGenericEventField>();
+                setup(field);
+                fields.Setup(x => x[name]).Returns(field.Object);
+            }
+
+            SetupField(TcpETWConstants.EndpointField, f => f.Setup(x => x.AsAddress).Returns(new Address(endpoint)));
+            SetupField(TcpETWConstants.NumMessagesField, f => f.Setup(x => x.AsUInt32).Returns(numMessages));
+            SetupField(TcpETWConstants.NumBytesField, f => f.Setup(x => x.AsUInt32).Returns(numBytes));
+            SetupField(TcpETWConstants.LocalSockAddrField, f => f.Setup(x => x.AsSocketAddress).Returns(ParseIPAndPort(localIpPort)));
+            SetupField(TcpETWConstants.RemoteSockAddrField, f => f.Setup(x => x.AsSocketAddress).Returns(ParseIPAndPort(remoteIpPort)));
+            SetupField(TcpETWConstants.PidField, f => f.Setup(x => x.AsUInt32).Returns((uint)pid));
+
+            return ev.Object;
+        }
+
+        static IGenericEvent CreateUdpLifecycleEvent(Time timeStampTicks, int eventId, Pid pid, long endpoint, string localIpPort = "0.0.0.0:0")
+        {
+            Mock<IGenericEvent> ev = CreateEvent(timeStampTicks, eventId, pid, out Mock<IGenericEventFieldList> fields);
+
+            void SetupField(string name, Action<Mock<IGenericEventField>> setup)
+            {
+                var field = new Mock<IGenericEventField>();
+                setup(field);
+                fields.Setup(x => x[name]).Returns(field.Object);
+            }
+
+            SetupField(TcpETWConstants.EndpointField, f => f.Setup(x => x.AsAddress).Returns(new Address(endpoint)));
+            SetupField(TcpETWConstants.LocalAddressField, f => f.Setup(x => x.AsSocketAddress).Returns(ParseIPAndPort(localIpPort)));
+            SetupField(TcpETWConstants.StatusField, f => f.Setup(x => x.AsUInt32).Returns(0u));
+            SetupField(TcpETWConstants.PidField, f => f.Setup(x => x.AsUInt32).Returns((uint)pid));
+
+            return ev.Object;
+        }
+
+        [Fact]
+        public void Udp_Connection_Open_Close_Times_Are_Matched_Per_Endpoint_Lifetime()
+        {
+            StaticTraceProcessorContext.MetaData = new TraceMetaDataMock();
+            ETWExtract extract = CreateExtract();
+            NetworkExtractor extractor = new();
+
+            const long Reused = 0x1000;
+            const long PreTrace = 0x2000;
+            const string Dns = "20.20.20.20:53";
+
+            IGenericEvent[] events = new[]
+            {
+                // endpoint bound before trace start, closed during trace
+                CreateUdpEvent(Time.T0_1, TcpETWConstants.UdpEndpointSendMessages, Pid.OneDrive, PreTrace, 1, 10, "10.10.10.10:4000", Dns),
+                CreateUdpLifecycleEvent(Time.T0_2, TcpETWConstants.UdpCloseEndpointBound, Pid.OneDrive, PreTrace),
+
+                // first lifetime of reused endpoint pointer
+                CreateUdpLifecycleEvent(Time.T0_3, TcpETWConstants.UdpBindEndpointComplete, Pid.SettingsHost, Reused, "0.0.0.0:5000"),
+                CreateUdpEvent(Time.T0_4, TcpETWConstants.UdpEndpointSendMessages, Pid.SettingsHost, Reused, 1, 20, "10.10.10.10:5000", Dns),
+                CreateUdpLifecycleEvent(Time.T0_5, TcpETWConstants.UdpCloseEndpointBound, Pid.SettingsHost, Reused),
+
+                // never bound endpoint close must not create a lifetime
+                CreateUdpLifecycleEvent(Time.T0_9, TcpETWConstants.UdpCloseEndpointUnBound, Pid.SettingsHost, Reused),
+
+                // second lifetime of same endpoint pointer and same addresses, still open at trace end
+                CreateUdpLifecycleEvent(Time.T1_0, TcpETWConstants.UdpBindEndpointComplete, Pid.SettingsHost, Reused, "0.0.0.0:5000"),
+                CreateUdpEvent(Time.T1_1, TcpETWConstants.UdpEndpointSendMessages, Pid.SettingsHost, Reused, 1, 30, "10.10.10.10:5000", Dns),
+            };
+
+            extractor.ExtractFromGenericEvents(extract, events);
+
+            List<UdpConnection> connections = extract.Network.UdpData.Connections;
+            Assert.Equal(3, connections.Count);
+
+            UdpConnection preTrace = connections.Single(x => x.Endpoint == PreTrace);
+            Assert.Null(preTrace.TimeStampOpen);
+            Assert.Equal((long)Time.T0_2, preTrace.TimeStampClose.Value.Ticks);
+
+            UdpConnection first = connections.Single(x => x.Endpoint == Reused && x.BytesSent == 20);
+            Assert.Equal((long)Time.T0_3, first.TimeStampOpen.Value.Ticks);
+            Assert.Equal((long)Time.T0_5, first.TimeStampClose.Value.Ticks);
+
+            UdpConnection second = connections.Single(x => x.Endpoint == Reused && x.BytesSent == 30);
+            Assert.Equal((long)Time.T1_0, second.TimeStampOpen.Value.Ticks);
+            Assert.Null(second.TimeStampClose);
+        }
+
         static SocketAddress ParseIPAndPort(string ipAndPort)
         {
             string[] parts = ipAndPort.Split(new char[] { ':' }, StringSplitOptions.RemoveEmptyEntries);
@@ -499,7 +645,7 @@ namespace ETWAnalyzer_uTest.Extractors
         [Fact]
         public void Extraction_Computes_Aggregate_SendRates_Per_GroupBy()
         {
-            TCPExtractor extractor = new TCPExtractor();
+            NetworkExtractor extractor = new NetworkExtractor();
             ETWExtract extract = CreateExtract();
 
             const string Remote = "20.20.20.20:40000";
@@ -552,15 +698,15 @@ namespace ETWAnalyzer_uTest.Extractors
         [Fact]
         public void WeightedAverageBurstRate_Returns_Null_For_Less_Than_Two_Events()
         {
-            Assert.Null(TCPExtractor.GetWeightedAverageBurstRate(new (DateTimeOffset, long)[0]));
-            Assert.Null(TCPExtractor.GetWeightedAverageBurstRate(new[] { Ev(0, 1000) }));
+            Assert.Null(NetworkExtractor.GetWeightedAverageBurstRate(new (DateTimeOffset, long)[0]));
+            Assert.Null(NetworkExtractor.GetWeightedAverageBurstRate(new[] { Ev(0, 1000) }));
         }
 
         [Fact]
         public void WeightedAverageBurstRate_Single_Burst_Is_Bytes_Divided_By_Duration()
         {
             // two events 100ms apart, 100 + 200 bytes => 300 bytes / 0.1s = 3000 B/s
-            double? rate = TCPExtractor.GetWeightedAverageBurstRate(new[] { Ev(0.0, 100), Ev(0.1, 200) });
+            double? rate = NetworkExtractor.GetWeightedAverageBurstRate(new[] { Ev(0.0, 100), Ev(0.1, 200) });
             Assert.Equal(3000.0d, rate.Value, 3);
         }
 
@@ -571,7 +717,7 @@ namespace ETWAnalyzer_uTest.Extractors
             // gap of 900ms (> 350ms) starts a new burst
             // Burst B: t1.0, t1.1 with 300+300 bytes => 6000 B/s weight 600
             // weighted average = (2000*200 + 6000*600) / 800 = 5000 B/s
-            double? rate = TCPExtractor.GetWeightedAverageBurstRate(new[]
+            double? rate = NetworkExtractor.GetWeightedAverageBurstRate(new[]
             {
                 Ev(0.0, 100), Ev(0.1, 100),
                 Ev(1.0, 300), Ev(1.1, 300),
@@ -584,7 +730,7 @@ namespace ETWAnalyzer_uTest.Extractors
         {
             // isolated event at t2.0 (gap > 350ms on both sides) has no duration and is ignored,
             // only the first burst t0..t0.1 with 100+100 bytes => 2000 B/s contributes
-            double? rate = TCPExtractor.GetWeightedAverageBurstRate(new[]
+            double? rate = NetworkExtractor.GetWeightedAverageBurstRate(new[]
             {
                 Ev(0.0, 100), Ev(0.1, 100),
                 Ev(2.0, 5000),
@@ -596,7 +742,7 @@ namespace ETWAnalyzer_uTest.Extractors
         public void WeightedAverageBurstRate_Gap_Exactly_350ms_Stays_In_Same_Burst()
         {
             // gap of exactly 350ms does not split the burst => 100+100+100 bytes / 0.7s
-            double? rate = TCPExtractor.GetWeightedAverageBurstRate(new[]
+            double? rate = NetworkExtractor.GetWeightedAverageBurstRate(new[]
             {
                 Ev(0.0, 100), Ev(0.35, 100), Ev(0.70, 100),
             });

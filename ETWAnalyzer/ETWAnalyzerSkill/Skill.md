@@ -78,13 +78,13 @@ etw_extract:
   arguments: "-symServer MS"
 ```
 
-The `extractors` argument selects which data is extracted (default `All`). It is a space separated list, e.g. `CPU Disk File TCP Stacktag`.
+The `extractors` argument selects which data is extracted (default `All`). It is a space separated list, e.g. `CPU Disk File Network Stacktag`. `TCP` remains an alias for `Network`.
 
 ### Extract Only Time Sub Ranges
 
 `etw_extract_timerange` extracts only one or more trace relative time regions expressed in **seconds since trace start**. Each region is written to
 its own `xxx_Time_<start>-<end>.json7z` file which additionally records the `ExtractStartTime`/`ExtractEndTime` properties. All event based
-extractors (CPU, Disk, File, TCP, Stacktag, Exception, Dns, ObjectRef, VirtualAlloc, ThreadPool, TraceLog) honor the time region; extractors
+extractors (CPU, Disk, File, Network, Stacktag, Exception, Dns, ObjectRef, VirtualAlloc, ThreadPool, TraceLog) honor the time region; extractors
 which describe the machine/trace as a whole (e.g. Module, PMC) are extracted unfiltered.
 
 ```
@@ -188,6 +188,7 @@ An end value prefixed with `+` is a duration relative to its start, so `regions:
 | `etw_dump_disk` | Disk I/O per directory/file/process | `-DirLevel`, `-ProcessName`, `-PerProcess`, `-MinMaxSize` |
 | `etw_dump_file` | File I/O operations (read/write/open/close) | `-DirLevel`, `-ProcessName`, `-PerProcess`, `-FileOperation`, `-fileName` |
 | `etw_dump_tcp` | TCP connection statistics | `-SortBy`, `-MinMaxRetransCount` |
+| `etw_dump_network` | TCP and UDP traffic per connection | `-Protocol`, `-SortBy`, `-RemoteIpPort`, `-Details`, `-GroupBy` |
 | `etw_dump_dns` | DNS query latency and results | `-DnsQueryFilter`, `-MinMaxTime` |
 | `etw_dump_stats` | Trace metadata (OS, CPU, duration, etc.) | `-Properties *` |
 | `etw_dump_version` | Module/DLL versions | `-dll`, `-ProcessName` |

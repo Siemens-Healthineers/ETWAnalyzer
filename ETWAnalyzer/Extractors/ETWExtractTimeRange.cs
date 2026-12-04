@@ -9,7 +9,7 @@ namespace ETWAnalyzer.Extractors
 {
     /// <summary>
     /// Describes a trace relative time region (seconds since trace/session start) which is used by the
-    /// -extractRegion command line switch to extract CPU/Disk/File/TCP data only for a specific time window.
+    /// -extractRegion command line switch to extract CPU/Disk/File/Network data only for a specific time window.
     /// </summary>
     public class ETWExtractTimeRange
     {
