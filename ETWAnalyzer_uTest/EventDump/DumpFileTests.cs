@@ -53,6 +53,31 @@ namespace ETWAnalyzer_uTest.EventDump
         }
 
         [Fact]
+        public void Rows_And_Totals_Have_Same_Width_For_Small_And_Large_Values()
+        {
+            DumpFile dumper = new() { ShowDetails = true };
+            LineValues small = LineValues.FromMatch(new MatchData());
+            LineValues large = LineValues.FromMatch(groupedData01);
+            large.ReadCount = 11407;
+            large.OpenCount = 123456;
+            large.ReadBytes = 50_000_000_000_000m;
+
+            ColumnWidths widths = GetColumnWidths(new[] { small, large });
+            LineValues total = new() { IsTotal = true };
+            total.Add(small);
+            total.Add(large);
+
+            int Width(LineValues v)
+            {
+                (string read, string write, string oc) = dumper.FormatColumns(v, widths, "green", "yellow", "cyan");
+                return DumpFile.VisibleLength(read + write + oc);
+            }
+
+            Assert.Equal(Width(small), Width(large));
+            Assert.Equal(Width(small), Width(total));
+        }
+
+        [Fact]
 
         public void DumpFile_Count()
         {

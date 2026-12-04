@@ -247,6 +247,163 @@ namespace ETWAnalyzer.EventDump
             }
         }
 
+        /// <summary>
+        /// Values of one printed line. MaxPos and throughput values are not printed for total lines.
+        /// </summary>
+        internal class LineValues
+        {
+            public decimal ReadBytes;
+            public long ReadMaxPos;
+            public decimal ReadTimeus;
+            public long ReadCount;
+            public decimal WriteBytes;
+            public long WriteMaxPos;
+            public decimal WriteTimeus;
+            public long WriteCount;
+            public decimal OpenCloseTimeus;
+            public long OpenCount;
+            public long CloseCount;
+            public long SetSecurityCount;
+            public long DeleteCount;
+            public long RenameCount;
+            public bool IsTotal;
+
+            public static LineValues FromMatch(MatchData data) => new()
+            {
+                ReadBytes = data.FileReadSizeInBytes,
+                ReadMaxPos = data.FileReadMaxPos,
+                ReadTimeus = data.FileReadTimeInus,
+                ReadCount = data.FileReadCount,
+                WriteBytes = data.FileWriteSizeInBytes,
+                WriteMaxPos = data.FileWriteMaxFilePos,
+                WriteTimeus = data.FileWriteTimeInus,
+                WriteCount = data.FileWriteCount,
+                OpenCloseTimeus = data.FileOpenTimeInus + data.FileCloseTimeInus,
+                OpenCount = data.FileOpenCount,
+                CloseCount = data.FileCloseCount,
+                SetSecurityCount = data.FileSetSecurityCount,
+                DeleteCount = data.FileDeleteCount,
+                RenameCount = data.FileRenameCount,
+            };
+
+            public void Add(LineValues other)
+            {
+                ReadBytes += other.ReadBytes;
+                ReadTimeus += other.ReadTimeus;
+                ReadCount += other.ReadCount;
+                WriteBytes += other.WriteBytes;
+                WriteTimeus += other.WriteTimeus;
+                WriteCount += other.WriteCount;
+                OpenCloseTimeus += other.OpenCloseTimeus;
+                OpenCount += other.OpenCount;
+                CloseCount += other.CloseCount;
+                SetSecurityCount += other.SetSecurityCount;
+                DeleteCount += other.DeleteCount;
+                RenameCount += other.RenameCount;
+            }
+
+            public decimal TotalTimeus => ReadTimeus + WriteTimeus + OpenCloseTimeus;
+        }
+
+        /// <summary>
+        /// Column widths which are large enough for all printed rows and totals so that all lines are aligned.
+        /// </summary>
+        internal class ColumnWidths
+        {
+            public int Size = 12;
+            public int MaxPos = 12;
+            public int Time = 10;
+            public int Throughput = 5;
+            public int ReadCount = 4;
+            public int WriteCount = 4;
+            public int OpenCount = 4;
+            public int CloseCount = 4;
+            public int SetSecurityCount = 3;
+            public int DeleteCount = 3;
+            public int RenameCount = 3;
+        }
+
+        static string FormatKB(decimal bytes) => (bytes / Kilo).WithDigitGrouping();
+        static string FormatS(decimal us) => $"{us / Million:F5}";
+        static string ThroughputMBs(decimal bytes, decimal timeus) => Math.Truncate((bytes / Million) / ((timeus + 1.0m) / Million)).ToString("F0");
+
+        /// <summary>
+        /// Calculate column widths from all lines which can be printed. The grand total is the largest possible total value.
+        /// </summary>
+        internal static ColumnWidths GetColumnWidths(IEnumerable<LineValues> lines)
+        {
+            ColumnWidths w = new();
+            LineValues total = new() { IsTotal = true };
+            foreach (LineValues line in lines)
+            {
+                total.Add(line);
+                UpdateWidths(w, line);
+            }
+            UpdateWidths(w, total);
+            return w;
+        }
+
+        static void UpdateWidths(ColumnWidths w, LineValues v)
+        {
+            w.Size = Math.Max(w.Size, Math.Max(FormatKB(v.ReadBytes).Length, FormatKB(v.WriteBytes).Length));
+            w.Time = Math.Max(w.Time, Math.Max(Math.Max(FormatS(v.ReadTimeus).Length, FormatS(v.WriteTimeus).Length), FormatS(v.OpenCloseTimeus).Length));
+            w.ReadCount = Math.Max(w.ReadCount, v.ReadCount.ToString().Length);
+            w.WriteCount = Math.Max(w.WriteCount, v.WriteCount.ToString().Length);
+            w.OpenCount = Math.Max(w.OpenCount, v.OpenCount.ToString().Length);
+            w.CloseCount = Math.Max(w.CloseCount, v.CloseCount.ToString().Length);
+            w.SetSecurityCount = Math.Max(w.SetSecurityCount, v.SetSecurityCount.ToString().Length);
+            w.DeleteCount = Math.Max(w.DeleteCount, v.DeleteCount.ToString().Length);
+            w.RenameCount = Math.Max(w.RenameCount, v.RenameCount.ToString().Length);
+            if (!v.IsTotal)
+            {
+                w.MaxPos = Math.Max(w.MaxPos, Math.Max(FormatKB(v.ReadMaxPos).Length, FormatKB(v.WriteMaxPos).Length));
+                w.Throughput = Math.Max(w.Throughput, Math.Max(ThroughputMBs(v.ReadBytes, v.ReadTimeus).Length, ThroughputMBs(v.WriteBytes, v.WriteTimeus).Length));
+            }
+        }
+
+        /// <summary>
+        /// Format the read, write and open/close columns of a file row or a total line with identical column widths.
+        /// </summary>
+        internal (string Read, string Write, string OpenClose) FormatColumns(LineValues v, ColumnWidths w, string readColor, string writeColor, string ocColor)
+        {
+            string Pad(string value, int width) => value.PadLeft(width);
+            string Blank(int width) => new(' ', width);
+
+            bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadMaxPos) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadThroughput) || GetColumnEnable(Col_ReadCount);
+            bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteMaxPos) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteThroughput) || GetColumnEnable(Col_WriteCount);
+            bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount) || GetColumnEnable(Col_SetSecurityCount) || GetColumnEnable(Col_DeleteCount) || GetColumnEnable(Col_RenameCount);
+
+            string read = !anyRead ? "" : $"[{readColor}]r" +
+                (GetColumnEnable(Col_ReadSize) ? $" {Pad(FormatKB(v.ReadBytes), w.Size)} KB" : "") +
+                (GetColumnEnable(Col_ReadMaxPos) ? (v.IsTotal ? $" {Blank(w.MaxPos)}   " : $" {Pad(FormatKB(v.ReadMaxPos), w.MaxPos)} KB") : "") +
+                (GetColumnEnable(Col_ReadDuration) ? $" {Pad(FormatS(v.ReadTimeus), w.Time)} s" : "") +
+                (GetColumnEnable(Col_ReadThroughput) ? (v.IsTotal ? $" {Blank(w.Throughput)}     " : $" {Pad(ThroughputMBs(v.ReadBytes, v.ReadTimeus), w.Throughput)} MB/s") : "") +
+                (GetColumnEnable(Col_ReadCount) ? $" {Pad(v.ReadCount.ToString(), w.ReadCount)}" : "") +
+                $" [/{readColor}]";
+            string write = !anyWrite ? "" : $"[{writeColor}]w" +
+                (GetColumnEnable(Col_WriteSize) ? $" {Pad(FormatKB(v.WriteBytes), w.Size)} KB" : "") +
+                (GetColumnEnable(Col_WriteMaxPos) ? (v.IsTotal ? $" {Blank(w.MaxPos)}   " : $" {Pad(FormatKB(v.WriteMaxPos), w.MaxPos)} KB") : "") +
+                (GetColumnEnable(Col_WriteDuration) ? $" {Pad(FormatS(v.WriteTimeus), w.Time)} s" : "") +
+                (GetColumnEnable(Col_WriteThroughput) ? (v.IsTotal ? $" {Blank(w.Throughput)}     " : $" {Pad(ThroughputMBs(v.WriteBytes, v.WriteTimeus), w.Throughput)} MB/s") : "") +
+                (GetColumnEnable(Col_WriteCount) ? $" {Pad(v.WriteCount.ToString(), w.WriteCount)}" : "") +
+                $" [/{writeColor}]";
+            string oc = !anyOC ? "" : $"[{ocColor}]" +
+                (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {Pad(FormatS(v.OpenCloseTimeus), w.Time)} s" : "") +
+                (GetColumnEnable(Col_OpenCount) ? $" Open: {Pad(v.OpenCount.ToString(), w.OpenCount)}" : "") +
+                (GetColumnEnable(Col_CloseCount) ? $" Close: {Pad(v.CloseCount.ToString(), w.CloseCount)}" : "") +
+                (GetColumnEnable(Col_SetSecurityCount) ? $" SetSecurity: {Pad(v.SetSecurityCount.ToString(), w.SetSecurityCount)}" : "") +
+                (GetColumnEnable(Col_DeleteCount) ? $" Del: {Pad(v.DeleteCount.ToString(), w.DeleteCount)}" : "") +
+                (GetColumnEnable(Col_RenameCount) ? $" Ren: {Pad(v.RenameCount.ToString(), w.RenameCount)}" : "") +
+                $"[/{ocColor}]";
+
+            return (read, write, oc);
+        }
+
+        /// <summary>
+        /// Visible length of a string which contains color markup like [green]...[/green]
+        /// </summary>
+        internal static int VisibleLength(string str) => System.Text.RegularExpressions.Regex.Replace(str, @"\[/?[a-zA-Z]+\]", "").Length;
+
         internal void PrintData(List<MatchData> aggregatedByDirectory)
         {
             HashSet<ETWProcess> processes = new();
@@ -284,6 +441,8 @@ namespace ETWAnalyzer.EventDump
             long totalFileDeleteCount = 0;
             long totalFileSetSecurityCount = 0;
             int totalFileCount = 0;
+
+            ColumnWidths widths = GetColumnWidths(aggregatedByDirectory.Where(MinMaxFilter).Select(LineValues.FromMatch));
 
                 // sort ascending by r+w Size by default or supplied filter and order
             foreach (var group in aggregatedByDirectory.Where(MinMaxFilter).GroupBy(grouping).SortAscendingGetTopNLast(ordering, null, TopNProcesses))
@@ -332,32 +491,35 @@ namespace ETWAnalyzer.EventDump
 
                     if (bPrintHeader && !IsPerProcessTotal && !IsTotalMode)
                     {
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadMaxPos) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadThroughput) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteMaxPos) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteThroughput) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount) || GetColumnEnable(Col_SetSecurityCount) || GetColumnEnable(Col_DeleteCount) || GetColumnEnable(Col_RenameCount);
-                        string readHeader = !anyRead ? "" : "[green]Read (" +
+                        // pad each header group to the width of its column group so that the groups are aligned with the data
+                        (string readSample, string writeSample, string ocSample) = FormatColumns(new LineValues(), widths, "green", "yellow", "cyan");
+
+                        string readText = "Read (" +
                             (GetColumnEnable(Col_ReadSize) ? "Size, " : "") +
                             (GetColumnEnable(Col_ReadMaxPos) ? "MaxFilePos, " : "") +
                             (GetColumnEnable(Col_ReadDuration) ? "Duration, " : "") +
                             (GetColumnEnable(Col_ReadThroughput) ? "Throughput, " : "") +
                             (GetColumnEnable(Col_ReadCount) ? "Count" : "") +
-                            ")[/green]";
-                        string writeHeader = !anyWrite ? "" : "[yellow]              Write (" +
+                            ")";
+                        string writeText = "Write (" +
                             (GetColumnEnable(Col_WriteSize) ? "Size, " : "") +
                             (GetColumnEnable(Col_WriteMaxPos) ? "MaxFilePos, " : "") +
                             (GetColumnEnable(Col_WriteDuration) ? "Duration, " : "") +
                             (GetColumnEnable(Col_WriteThroughput) ? "Throughput, " : "") +
                             (GetColumnEnable(Col_WriteCount) ? "Count" : "") +
-                            ")[/yellow]";
-                        string ocHeader = !anyOC ? "" : "[cyan]              " +
+                            ")";
+                        string ocText = " " +
                             (GetColumnEnable(Col_OpenCloseDuration) ? "Open+Close Duration, " : "") +
                             (GetColumnEnable(Col_OpenCount) ? "Open, " : "") +
                             (GetColumnEnable(Col_CloseCount) ? "Close" : "") +
                             (GetColumnEnable(Col_SetSecurityCount) ? ", SetSecurity Count" : "") +
                             (GetColumnEnable(Col_DeleteCount) ? ", Del Count" : "") +
-                            (GetColumnEnable(Col_RenameCount) ? ", Rename Count" : "") +
-                            "[/cyan]";
-                        string dirHeader = GetColumnEnable(Col_FileDir) ? "          Directory or File if -dirLevel 100 is used" : "";
+                            (GetColumnEnable(Col_RenameCount) ? ", Rename Count" : "");
+
+                        string readHeader = readSample == "" ? "" : $"[green]{readText.PadRight(VisibleLength(readSample))}[/green]";
+                        string writeHeader = writeSample == "" ? "" : $"[yellow]{writeText.PadRight(VisibleLength(writeSample))}[/yellow]";
+                        string ocHeader = ocSample == "" ? "" : $"[cyan]{ocText.PadRight(VisibleLength(ocSample))}[/cyan]";
+                        string dirHeader = GetColumnEnable(Col_FileDir) ? " Directory or File if -dirLevel 100 is used" : "";
                         ColorConsole.WriteEmbeddedColorLine($"[magenta]{sortOrderHeadline}[/magenta]{readHeader}{writeHeader}{ocHeader}{dirHeader}");
                         bPrintHeader = false;
                     }
@@ -376,18 +538,6 @@ namespace ETWAnalyzer.EventDump
                         bPrintOnce = false;
                     }
 
-                    string fileReadTime = $"{fileEvent.FileReadTimeInus / Million:F5}";
-                    string fileReadKB = $"{(fileEvent.FileReadSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileReadMaxPosKB = $"{(fileEvent.FileReadMaxPos / Kilo).WithDigitGrouping()}";
-                    string fileWriteTime = $"{fileEvent.FileWriteTimeInus / Million:F5}";
-                    string fileWriteMaxPos = $"{(fileEvent.FileWriteMaxFilePos / Kilo).WithDigitGrouping()}";
-                    string fileWriteKB = $"{(fileEvent.FileWriteSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileOpenCloseTime = $"{ (fileEvent.FileOpenTimeInus + fileEvent.FileCloseTimeInus) / Million:F5}";
-
-                    decimal readMBPerSeconds = (fileEvent.FileReadSizeInBytes / Million) / ((fileEvent.FileReadTimeInus + 1.0m) / Million);
-                    decimal writeMBPerSeconds = (fileEvent.FileWriteSizeInBytes / Million) / ((fileEvent.FileWriteTimeInus + 1.0m) / Million);
-
-
                     // suppress details when total mode is total which shows only per file totals, or per process totals
                     if ( ( !IsTotalMode && !IsPerProcessTotal ) || IsFileTotalMode )
                     {
@@ -395,32 +545,7 @@ namespace ETWAnalyzer.EventDump
 
                         dynamicColumnTotal = AggregateDynamicColumn(dynamicColumnTotal,columnData.Value);
 
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadMaxPos) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadThroughput) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteMaxPos) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteThroughput) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount) || GetColumnEnable(Col_SetSecurityCount) || GetColumnEnable(Col_DeleteCount) || GetColumnEnable(Col_RenameCount);
-
-                        string readPart = !anyRead ? "" : "[green]r" +
-                            (GetColumnEnable(Col_ReadSize) ? $" {fileReadKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadMaxPos) ? $" {fileReadMaxPosKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadDuration) ? $" {fileReadTime,10} s" : "") +
-                            (GetColumnEnable(Col_ReadThroughput) ? $" {(int)readMBPerSeconds,5} MB/s" : "") +
-                            (GetColumnEnable(Col_ReadCount) ? $" {fileEvent.FileReadCount,4}" : "") +
-                            " [/green]";
-                        string writePart = !anyWrite ? "" : "[yellow]w" +
-                            (GetColumnEnable(Col_WriteSize) ? $" {fileWriteKB,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteMaxPos) ? $" {fileWriteMaxPos,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteDuration) ? $" {fileWriteTime,10} s" : "") +
-                            (GetColumnEnable(Col_WriteThroughput) ? $" {(int)writeMBPerSeconds,5} MB/s" : "") +
-                            (GetColumnEnable(Col_WriteCount) ? $" {fileEvent.FileWriteCount,4}" : "") +
-                            " [/yellow]";
-                        string ocPart = !anyOC ? "" : "[cyan]" +
-                            (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {fileOpenCloseTime,10} s" : "") +
-                            (GetColumnEnable(Col_OpenCount) ? $" Open: {fileEvent.FileOpenCount,4}" : "") +
-                            (GetColumnEnable(Col_CloseCount) ? $" Close: {fileEvent.FileCloseCount,4}" : "") +
-                            (GetColumnEnable(Col_SetSecurityCount) ? $" SetSecurity: {fileEvent.FileSetSecurityCount,3}" : "") +
-                            (GetColumnEnable(Col_DeleteCount) ? $" Del: {fileEvent.FileDeleteCount,3}" : "") +
-                            (GetColumnEnable(Col_RenameCount) ? $" Ren: {fileEvent.FileRenameCount,3}" : "") +
-                            "[/cyan]";
+                        (string readPart, string writePart, string ocPart) = FormatColumns(LineValues.FromMatch(fileEvent), widths, "green", "yellow", "cyan");
                         string dirPart = GetColumnEnable(Col_FileDir) ? $" {GetFileName(fileEvent.RootLevelDirectory, ReverseFileName)}" : "";
                         ColorConsole.WriteEmbeddedColorLine($"[magenta]{totalSortOrderCell}[/magenta]{readPart}{writePart}{ocPart}{dirPart}");
                     }
@@ -434,62 +559,25 @@ namespace ETWAnalyzer.EventDump
                     string dynamicPerProcessColumntotalString = FormatDynamicColumnTotal(totalPerProcessDynamicColumn);
                     dynamicPerProcessColumntotalString = sortOrderHeadline != null ? $"{dynamicPerProcessColumntotalString,sortOrderColumnWidth-1} " : "";
 
-                    string fileReadKB = $"{(totalPerProcessFileReadSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileReadTimeS = $"{totalPerProcessFileReadTimeInus / Million:F5}";
-                    string fileWriteKB = $"{(totalPerProcessFileWriteSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileWriteTimeS = $"{totalPerProcessFileWriteTimeInus / Million:F5}";
-                    string fileOpenCloseTimeS = $"{totalPerProcessFileOpenCloseTimeInus/ Million:F5}";
-                    string fileTotalTimeS = $"{(totalPerProcessFileReadTimeInus + totalPerProcessFileWriteTimeInus + totalPerProcessFileOpenCloseTimeInus) / Million:F5}";
-
-                    if (ShowDetails)
+                    LineValues processTotal = new()
                     {
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount) || GetColumnEnable(Col_SetSecurityCount) || GetColumnEnable(Col_DeleteCount) || GetColumnEnable(Col_RenameCount);
+                        IsTotal = true,
+                        ReadBytes = totalPerProcessFileReadSizeInBytes,
+                        ReadTimeus = totalPerProcessFileReadTimeInus,
+                        ReadCount = totalPerProcessFileReadCount,
+                        WriteBytes = totalPerProcessFileWriteSizeInBytes,
+                        WriteTimeus = totalPerProcessFileWriteTimeInus,
+                        WriteCount = totalPerProcessFileWriteCount,
+                        OpenCloseTimeus = totalPerProcessFileOpenCloseTimeInus,
+                        OpenCount = totalPerProcessFileOpenCount,
+                        CloseCount = totalPerProcessFileCloseCount,
+                        SetSecurityCount = totalPerProcessFileSetSecurityCount,
+                        DeleteCount = totalPerProcessFileDeleteCount,
+                        RenameCount = totalPerProcessFileRenameCount,
+                    };
 
-                        string readStr = !anyRead ? "" : $"[red]r" +
-                            (GetColumnEnable(Col_ReadSize) ? $" {fileReadKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadDuration) ? $" {fileReadTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_ReadCount) ? $" {totalPerProcessFileReadCount,4}" : "") +
-                            $"[/red] ";
-                        string writeStr = !anyWrite ? "" : $"[magenta]w" +
-                            (GetColumnEnable(Col_WriteSize) ? $" {fileWriteKB,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteDuration) ? $" {fileWriteTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_WriteCount) ? $" {totalPerProcessFileWriteCount,4}" : "") +
-                            $" [/magenta] ";
-                        string ocStr = !anyOC ? "" : $"[yellow]" +
-                            (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {fileOpenCloseTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_OpenCount) ? $" Open: {totalPerProcessFileOpenCount,4}" : "") +
-                            (GetColumnEnable(Col_CloseCount) ? $" Close: {totalPerProcessFileCloseCount,4}" : "") +
-                            (GetColumnEnable(Col_SetSecurityCount) ? $" SetSecurity: {totalPerProcessFileSetSecurityCount,4}" : "") +
-                            (GetColumnEnable(Col_DeleteCount) ? $" Del: {totalPerProcessFileDeleteCount,3}" : "") +
-                            (GetColumnEnable(Col_RenameCount) ? $", Ren: {totalPerProcessFileRenameCount,3}" : "") +
-                            $"[/yellow] ";
-                        ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicPerProcessColumntotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta]TotalTime: {fileTotalTimeS} s[/magenta] Process Total with {totalPerProcessFileCount} accessed files");
-                    }
-                    else
-                    {
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount);
-
-                        string readStr = !anyRead ? "" : $"[red]r" +
-                            (GetColumnEnable(Col_ReadSize) ? $" {fileReadKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadDuration) ? $" {fileReadTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_ReadCount) ? $" {totalPerProcessFileReadCount,4}" : "") +
-                            $"[/red] ";
-                        string writeStr = !anyWrite ? "" : $"[magenta]w" +
-                            (GetColumnEnable(Col_WriteSize) ? $" {fileWriteKB,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteDuration) ? $" {fileWriteTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_WriteCount) ? $" {totalPerProcessFileWriteCount,4}" : "") +
-                            $" [/magenta] ";
-                        string ocStr = !anyOC ? "" : $"[yellow]" +
-                            (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {fileOpenCloseTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_OpenCount) ? $" Open: {totalPerProcessFileOpenCount,4}" : "") +
-                            (GetColumnEnable(Col_CloseCount) ? $" Close: {totalPerProcessFileCloseCount,4}" : "") +
-                            $"[/yellow] ";
-                        ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicPerProcessColumntotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta]TotalTime: {fileTotalTimeS} s[/magenta] Process Total with {totalPerProcessFileCount} accessed files");
-                    }
+                    (string readStr, string writeStr, string ocStr) = FormatColumns(processTotal, widths, "red", "magenta", "yellow");
+                    ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicPerProcessColumntotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta] TotalTime: {FormatS(processTotal.TotalTimeus)} s[/magenta] Process Total with {totalPerProcessFileCount} accessed files");
                 }
 
                 totalFileReadTimeInus += totalPerProcessFileReadTimeInus;
@@ -514,62 +602,25 @@ namespace ETWAnalyzer.EventDump
                     string dynamicTotalString = FormatDynamicColumnTotal(dynamicColumnTotal);
                     dynamicTotalString = sortOrderHeadline != null ? $"{dynamicTotalString,sortOrderColumnWidth - 1} " : "";
 
-                    string fileReadKB = $"{(totalFileReadSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileReadTimeS = $"{totalFileReadTimeInus / Million:F5}";
-                    string fileWriteKB = $"{(totalFileWriteSizeInBytes / Kilo).WithDigitGrouping()}";
-                    string fileWriteTimeS = $"{totalFileWriteTimeInus / Million:F5}";
-                    string fileOpenCloseTimeS = $"{totalFileOpenCloseTimeInus / Million:F5}";
-                    string fileTotalTimeS = $"{(totalFileReadTimeInus + totalFileWriteTimeInus + totalFileOpenCloseTimeInus) / Million:F5}";
-
-                    if (ShowDetails)
+                    LineValues fileTotal = new()
                     {
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount) || GetColumnEnable(Col_SetSecurityCount) || GetColumnEnable(Col_DeleteCount) || GetColumnEnable(Col_RenameCount);
+                        IsTotal = true,
+                        ReadBytes = totalFileReadSizeInBytes,
+                        ReadTimeus = totalFileReadTimeInus,
+                        ReadCount = totalFileReadCount,
+                        WriteBytes = totalFileWriteSizeInBytes,
+                        WriteTimeus = totalFileWriteTimeInus,
+                        WriteCount = totalFileWriteCount,
+                        OpenCloseTimeus = totalFileOpenCloseTimeInus,
+                        OpenCount = totalFileOpenCount,
+                        CloseCount = totalFileCloseCount,
+                        SetSecurityCount = totalFileSetSecurityCount,
+                        DeleteCount = totalFileDeleteCount,
+                        RenameCount = totalFileRenameCount,
+                    };
 
-                        string readStr = !anyRead ? "" : $"[red]r" +
-                            (GetColumnEnable(Col_ReadSize) ? $" {fileReadKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadDuration) ? $" {fileReadTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_ReadCount) ? $" {totalFileReadCount,6}" : "") +
-                            $"[/red] ";
-                        string writeStr = !anyWrite ? "" : $"[magenta]w" +
-                            (GetColumnEnable(Col_WriteSize) ? $" {fileWriteKB,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteDuration) ? $" {fileWriteTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_WriteCount) ? $" {totalFileWriteCount,6}" : "") +
-                            $" [/magenta] ";
-                        string ocStr = !anyOC ? "" : $"[yellow]" +
-                            (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {fileOpenCloseTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_OpenCount) ? $" Open: {totalFileOpenCount,6}" : "") +
-                            (GetColumnEnable(Col_CloseCount) ? $" Close: {totalFileCloseCount,6}" : "") +
-                            (GetColumnEnable(Col_SetSecurityCount) ? $" SetSecurity: {totalFileSetSecurityCount,6}" : "") +
-                            (GetColumnEnable(Col_DeleteCount) ? $" Del: {totalFileDeleteCount,5}" : "") +
-                            (GetColumnEnable(Col_RenameCount) ? $", Ren: {totalFileRenameCount,5}" : "") +
-                            $"[/yellow] ";
-                        ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicTotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta]TotalTime: {fileTotalTimeS} s[/magenta] File/s Total with {totalFileCount} accessed file/s. Process Count: {processes.Count}");
-                    }
-                    else
-                    {
-                        bool anyRead = GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadDuration) || GetColumnEnable(Col_ReadCount);
-                        bool anyWrite = GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteDuration) || GetColumnEnable(Col_WriteCount);
-                        bool anyOC = GetColumnEnable(Col_OpenCloseDuration) || GetColumnEnable(Col_OpenCount) || GetColumnEnable(Col_CloseCount);
-
-                        string readStr = !anyRead ? "" : $"[red]r" +
-                            (GetColumnEnable(Col_ReadSize) ? $" {fileReadKB,12} KB" : "") +
-                            (GetColumnEnable(Col_ReadDuration) ? $" {fileReadTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_ReadCount) ? $" {totalFileReadCount,6}" : "") +
-                            $"[/red] ";
-                        string writeStr = !anyWrite ? "" : $"[magenta]w" +
-                            (GetColumnEnable(Col_WriteSize) ? $" {fileWriteKB,12} KB" : "") +
-                            (GetColumnEnable(Col_WriteDuration) ? $" {fileWriteTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_WriteCount) ? $" {totalFileWriteCount,6}" : "") +
-                            $" [/magenta] ";
-                        string ocStr = !anyOC ? "" : $"[yellow]" +
-                            (GetColumnEnable(Col_OpenCloseDuration) ? $" O+C {fileOpenCloseTimeS,10} s" : "") +
-                            (GetColumnEnable(Col_OpenCount) ? $" Open: {totalFileOpenCount,6}" : "") +
-                            (GetColumnEnable(Col_CloseCount) ? $" Close: {totalFileCloseCount,6}" : "") +
-                            $"[/yellow] ";
-                        ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicTotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta]TotalTime: {fileTotalTimeS} s[/magenta] File/s Total with {totalFileCount} accessed file/s. Process Count: {processes.Count}");
-                    }
+                    (string readStr, string writeStr, string ocStr) = FormatColumns(fileTotal, widths, "red", "magenta", "yellow");
+                    ColorConsole.WriteEmbeddedColorLine($"[cyan]{dynamicTotalString}[/cyan]{readStr}{writeStr}{ocStr}[magenta] TotalTime: {FormatS(fileTotal.TotalTimeus)} s[/magenta] File/s Total with {totalFileCount} accessed file/s. Process Count: {processes.Count}");
                 }
             }
         }

@@ -146,6 +146,7 @@ namespace ETWAnalyzer.EventDump
                 decimal percentActive = 0;
 
                 List<MatchData> aggregatedByDirectory = AggregateByDirectory(byFileOrNoGroup.ToList(), DirectoryLevel);
+                DiskColumnWidths widths = GetDiskColumnWidths(aggregatedByDirectory.Where(MinMaxFilter), "F5", 10, 7);
                 if (byFileOrNoGroup.Key != null && !IsCSVEnabled)
                 {
                     PrintFileName(byFileOrNoGroup.Key.JsonExtractFileWhenPresent, null, byFileOrNoGroup.Key.PerformedAt, byFileOrNoGroup.Key.Extract?.MainModuleVersion?.ToString());
@@ -153,13 +154,10 @@ namespace ETWAnalyzer.EventDump
 
                 if(!IsCSVEnabled)
                 {
-                    bool anyRead = GetColumnEnable(Col_ReadTime) || GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadThroughput);
-                    bool anyWrite = GetColumnEnable(Col_WriteTime) || GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteThroughput);
-                    int readWidth = 1 + (GetColumnEnable(Col_ReadTime) ? 13 : 0) + (GetColumnEnable(Col_ReadSize) ? 11 : 0) + (GetColumnEnable(Col_ReadThroughput) ? 10 : 0) + 1;
-                    int writeWidth = 1 + (GetColumnEnable(Col_WriteTime) ? 13 : 0) + (GetColumnEnable(Col_WriteSize) ? 11 : 0) + (GetColumnEnable(Col_WriteThroughput) ? 10 : 0) + 1;
-                    string readH = !anyRead ? "" : $"[green]{"Read".WithWidth(-readWidth)}[/green]";
-                    string writeH = !anyWrite ? "" : $"[yellow]{"Write".WithWidth(-writeWidth)}[/yellow]";
-                    string flushH = !GetColumnEnable(Col_FlushTime) ? "" : "[cyan]Flush       [/cyan] ";
+                    (string readSample, string writeSample) = FormatReadWrite(new MatchData(), widths, "F5");
+                    string readH = readSample == "" ? "" : $"[green]{"Read".PadRight(DumpFile.VisibleLength(readSample))}[/green]";
+                    string writeH = writeSample == "" ? "" : $"[yellow]{"Write".PadRight(DumpFile.VisibleLength(writeSample))}[/yellow]";
+                    string flushH = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]{"Flush".PadRight(widths.Flush + 4)}[/cyan] ";
                     string pctH = !GetColumnEnable(Col_PercentActive) ? "" : "[magenta]% Active [/magenta]";
                     string totalH = $"[magenta]{GetTotalHeadline(-1*TotalHeadlineWidth)}[/magenta]";
                     string dirH = !GetColumnEnable(Col_FileDir) ? "" : "[Directory or File if -dirLevel 100 is used";
@@ -190,27 +188,10 @@ namespace ETWAnalyzer.EventDump
                     }
                     else
                     {
-                        bool anyRead = GetColumnEnable(Col_ReadTime) || GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadThroughput);
-                        bool anyWrite = GetColumnEnable(Col_WriteTime) || GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteThroughput);
-
-                        string diskReadTime = $"{group.DiskReadTimeInus / Million:F5}";
-                        string diskReadMB = $"{group.DiskReadSizeInBytes / Million:F0}";
-                        string diskWriteTime = $"{group.DiskWriteTimeInus / Million:F5}";
-                        string diskWriteMB = $"{group.DiskWriteSizeInBytes / Million:F0}";
-                        string diskFlushTime = $"{group.DiskFlushTimeInus / Million:F3}";
                         string diskpercentActive = $"{percentActive:F0} %".WithWidth(PercentWidth);
 
-                        string readPart = !anyRead ? "" : "[green]r" +
-                            (GetColumnEnable(Col_ReadTime) ? $" {diskReadTime,10} s" : "") +
-                            (GetColumnEnable(Col_ReadSize) ? $" {diskReadMB,7} MB" : "") +
-                            (GetColumnEnable(Col_ReadThroughput) ? $" {group.ReadMBPerSeconds,4} MB/s" : "") +
-                            "[/green] ";
-                        string writePart = !anyWrite ? "" : "[yellow]w" +
-                            (GetColumnEnable(Col_WriteTime) ? $" {diskWriteTime,10} s" : "") +
-                            (GetColumnEnable(Col_WriteSize) ? $" {diskWriteMB,7} MB" : "") +
-                            (GetColumnEnable(Col_WriteThroughput) ? $" {group.WriteMBPerSeconds,4} MB/s" : "") +
-                            "[/yellow] ";
-                        string flushPart = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]f {diskFlushTime,8} s[/cyan] ";
+                        (string readPart, string writePart) = FormatReadWrite(group, widths, "F5");
+                        string flushPart = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]f {FormatSeconds(group.DiskFlushTimeInus, "F3").PadLeft(widths.Flush)} s[/cyan] ";
                         string pctPart = !GetColumnEnable(Col_PercentActive) ? "" : $"[magenta]{diskpercentActive} [/magenta]";
                         string totalPart = $"[magenta]{GetTotalValue(group, TotalHeadlineWidth)}[/magenta]";
                         string dirPart = !GetColumnEnable(Col_FileDir) ? "" : $"{DumpFile.GetFileName(group.RootLevelDirectory, ReverseFileName)}";
@@ -241,20 +222,18 @@ namespace ETWAnalyzer.EventDump
                     {
                         PrintFileName(byFileOrNoGroup.Key.JsonExtractFileWhenPresent, null, byFileOrNoGroup.Key.PerformedAt, byFileOrNoGroup.Key.Extract?.MainModuleVersion?.ToString());
                     }
+                    List<MatchData> aggregatedByProcess = AggregateByProcess(byFileOrNoGroup.ToList(), UsePrettyProcessName);
+                    DiskColumnWidths processWidths = GetDiskColumnWidths(aggregatedByProcess.Where(MinMaxFilter), "F3", 8, 5);
                     {
-                        bool anyReadH = GetColumnEnable(Col_ReadTime) || GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadThroughput);
-                        bool anyWriteH = GetColumnEnable(Col_WriteTime) || GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteThroughput);
-                        int readWidthH = 1 + (GetColumnEnable(Col_ReadTime) ? 11 : 0) + (GetColumnEnable(Col_ReadSize) ? 9 : 0) + (GetColumnEnable(Col_ReadThroughput) ? 10 : 0) + 1;
-                        int writeWidthH = 1 + (GetColumnEnable(Col_WriteTime) ? 11 : 0) + (GetColumnEnable(Col_WriteSize) ? 9 : 0) + (GetColumnEnable(Col_WriteThroughput) ? 10 : 0) + 1;
-                        string readH = !anyReadH ? "" : $"[green]{"Read".WithWidth(-readWidthH)}[/green]";
-                        string writeH = !anyWriteH ? "" : $"[yellow]{"Write".WithWidth(-writeWidthH)}[/yellow]";
-                        string flushH = !GetColumnEnable(Col_FlushTime) ? "" : "[cyan]Flush         [/cyan]";
+                        (string readSample, string writeSample) = FormatReadWrite(new MatchData(), processWidths, "F3");
+                        string readH = readSample == "" ? "" : $"[green]{"Read".PadRight(DumpFile.VisibleLength(readSample))}[/green]";
+                        string writeH = writeSample == "" ? "" : $"[yellow]{"Write".PadRight(DumpFile.VisibleLength(writeSample))}[/yellow]";
+                        string flushH = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]{"Flush".PadRight(processWidths.Flush + 6)}[/cyan]";
                         string totalH = $"[magenta]{GetTotalHeadline(TotalHeadlineWidth)}[/magenta]";
                         string headline = $"{readH}{writeH}{flushH}{totalH}Involved Processes";
                         ColorConsole.WriteEmbeddedColorLine(headline);
                     }
 
-                    List<MatchData> aggregatedByProcess = AggregateByProcess(byFileOrNoGroup.ToList(), UsePrettyProcessName);
                     foreach (var group in aggregatedByProcess.Where(MinMaxFilter).SortAscendingGetTopNLast(SortByValue, null, TopNProcesses))
                     {
                         string procs;
@@ -275,27 +254,9 @@ namespace ETWAnalyzer.EventDump
                             procs = String.Join(";", group.Processes.Select(x => x.GetProcessWithId(UsePrettyProcessName)));
                         }
 
-                        string diskReadTime = $"{group.DiskReadTimeInus / Million:F3}";
-                        string diskWriteTime = $"{group.DiskWriteTimeInus / Million:F3}";
-                        string diskFlushTime = $"{group.DiskFlushTimeInus / Million:F3}";
-                        string diskReadSizeInMB = $"{group.DiskReadSizeInBytes / Million:F0}";
-                        string diskWriteSizeInMB = $"{group.DiskWriteSizeInBytes / Million:F0}";
-
                         {
-                            bool anyRead = GetColumnEnable(Col_ReadTime) || GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadThroughput);
-                            bool anyWrite = GetColumnEnable(Col_WriteTime) || GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteThroughput);
-
-                            string readPart = !anyRead ? "" : "[green]r" +
-                                (GetColumnEnable(Col_ReadTime) ? $" {diskReadTime,8} s" : "") +
-                                (GetColumnEnable(Col_ReadSize) ? $" {diskReadSizeInMB,5} MB" : "") +
-                                (GetColumnEnable(Col_ReadThroughput) ? $" {group.ReadMBPerSeconds,4} MB/s" : "") +
-                                "[/green] ";
-                            string writePart = !anyWrite ? "" : "[yellow]w" +
-                                (GetColumnEnable(Col_WriteTime) ? $" {diskWriteTime,8} s" : "") +
-                                (GetColumnEnable(Col_WriteSize) ? $" {diskWriteSizeInMB,5} MB" : "") +
-                                (GetColumnEnable(Col_WriteThroughput) ? $" {group.WriteMBPerSeconds,4} MB/s" : "") +
-                                "[/yellow] ";
-                            string flushPart = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]f {diskFlushTime,8}[/cyan] s  ";
+                            (string readPart, string writePart) = FormatReadWrite(group, processWidths, "F3");
+                            string flushPart = !GetColumnEnable(Col_FlushTime) ? "" : $"[cyan]f {FormatSeconds(group.DiskFlushTimeInus, "F3").PadLeft(processWidths.Flush)}[/cyan] s  ";
                             string totalPart = $"[magenta]{GetTotalValue(group,TotalHeadlineWidth)}[/magenta]";
 
                             ColorConsole.WriteEmbeddedColorLine($"{readPart}{writePart}{flushPart}{totalPart}{procs}");
@@ -322,6 +283,61 @@ namespace ETWAnalyzer.EventDump
             SortOrders.TotalSize,
             SortOrders.TotalTime,
         };
+
+        /// <summary>
+        /// Column widths of the read/write/flush columns which are large enough for all printed rows.
+        /// </summary>
+        internal class DiskColumnWidths
+        {
+            public int Time;
+            public int Size;
+            public int Throughput = 4;
+            public int Flush = 8;
+        }
+
+        /// <summary>
+        /// Calculate column widths for all rows which can be printed.
+        /// </summary>
+        /// <param name="rows">Rows to print</param>
+        /// <param name="timeFormat">Format of read/write time e.g. F5</param>
+        /// <param name="minTimeWidth">Minimum width of time column</param>
+        /// <param name="minSizeWidth">Minimum width of size column</param>
+        internal static DiskColumnWidths GetDiskColumnWidths(IEnumerable<MatchData> rows, string timeFormat, int minTimeWidth, int minSizeWidth)
+        {
+            DiskColumnWidths w = new() { Time = minTimeWidth, Size = minSizeWidth };
+            foreach (MatchData row in rows)
+            {
+                w.Time = Math.Max(w.Time, Math.Max(FormatSeconds(row.DiskReadTimeInus, timeFormat).Length, FormatSeconds(row.DiskWriteTimeInus, timeFormat).Length));
+                w.Size = Math.Max(w.Size, Math.Max(FormatMB(row.DiskReadSizeInBytes).Length, FormatMB(row.DiskWriteSizeInBytes).Length));
+                w.Throughput = Math.Max(w.Throughput, Math.Max(row.ReadMBPerSeconds.ToString().Length, row.WriteMBPerSeconds.ToString().Length));
+                w.Flush = Math.Max(w.Flush, FormatSeconds(row.DiskFlushTimeInus, "F3").Length);
+            }
+            return w;
+        }
+
+        static string FormatSeconds(decimal us, string format) => (us / Million).ToString(format);
+        static string FormatMB(decimal bytes) => (bytes / Million).ToString("F0");
+
+        /// <summary>
+        /// Format read and write columns of a row with the given column widths.
+        /// </summary>
+        internal (string Read, string Write) FormatReadWrite(MatchData group, DiskColumnWidths w, string timeFormat)
+        {
+            bool anyRead = GetColumnEnable(Col_ReadTime) || GetColumnEnable(Col_ReadSize) || GetColumnEnable(Col_ReadThroughput);
+            bool anyWrite = GetColumnEnable(Col_WriteTime) || GetColumnEnable(Col_WriteSize) || GetColumnEnable(Col_WriteThroughput);
+
+            string readPart = !anyRead ? "" : "[green]r" +
+                (GetColumnEnable(Col_ReadTime) ? $" {FormatSeconds(group.DiskReadTimeInus, timeFormat).PadLeft(w.Time)} s" : "") +
+                (GetColumnEnable(Col_ReadSize) ? $" {FormatMB(group.DiskReadSizeInBytes).PadLeft(w.Size)} MB" : "") +
+                (GetColumnEnable(Col_ReadThroughput) ? $" {group.ReadMBPerSeconds.ToString().PadLeft(w.Throughput)} MB/s" : "") +
+                "[/green] ";
+            string writePart = !anyWrite ? "" : "[yellow]w" +
+                (GetColumnEnable(Col_WriteTime) ? $" {FormatSeconds(group.DiskWriteTimeInus, timeFormat).PadLeft(w.Time)} s" : "") +
+                (GetColumnEnable(Col_WriteSize) ? $" {FormatMB(group.DiskWriteSizeInBytes).PadLeft(w.Size)} MB" : "") +
+                (GetColumnEnable(Col_WriteThroughput) ? $" {group.WriteMBPerSeconds.ToString().PadLeft(w.Throughput)} MB/s" : "") +
+                "[/yellow] ";
+            return (readPart, writePart);
+        }
 
         string GetTotalHeadline(int minWidth)
         {
