@@ -100,9 +100,9 @@ Perfview
 7-Zip
 -----
 * version  
-  19.00
+  26.06
 * copyrights  
-  © 1999-2019 Igor Pavlov  
+  © 1999-2026 Igor Pavlov  
   © 2015-2016 Apple Inc. All rights reserved.  
   © 1991, 1999 Free Software Foundation, Inc.
 * license terms  
@@ -171,7 +171,7 @@ Perfview
 
 [7-Zip]:                                                    <../3rdParty/7-Zip>
 [7-ZipLicense]:                                             <../3rdParty/7-Zip/LICENSE>
-[7-ZipSourceCode]:                                          <../3rdParty/7-Zip/7z1900-src.7z>
-[7-ZipSourceCode_sourceforgenet]:                           <https://sourceforge.net/projects/sevenzip/files/7-Zip/19.00/7z1900-src.7z/download>
+<../3rdParty/7-Zip/7z2606-src.7z>
+<https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.7z>
 
 [Squid-Box.SevenZipSharp]:                                   <https://www.nuget.org/packages/Squid-Box.SevenZipSharp/>

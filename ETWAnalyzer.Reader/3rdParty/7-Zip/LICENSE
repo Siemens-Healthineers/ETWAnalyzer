@@ -1,24 +1,24 @@
-  7-Zip source code
-  ~~~~~~~~~~~~~~~~~
+  7-Zip
+  ~~~~~
   License for use and distribution
   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-  7-Zip Copyright (C) 1999-2025 Igor Pavlov.
+  7-Zip Copyright (C) 1999-2026 Igor Pavlov.
 
   The licenses for files are:
 
-    - CPP/7zip/Compress/Rar* files: the "GNU LGPL" with "unRAR license restriction"
-    - CPP/7zip/Compress/LzfseDecoder.cpp: the "BSD 3-clause License"
-    - C/ZstdDec.c: the "BSD 3-clause License"
-    - C/Xxh64.c: the "BSD 2-clause License"
-    - Some files are "public domain" files, if "public domain" status is stated in source file.
-    - the "GNU LGPL" for all other files. If there is no license information in 
-       some source file, that file is under the "GNU LGPL".
+    - 7z.dll:
+         - The "GNU LGPL" as main license for most of the code
+         - The "GNU LGPL" with "unRAR license restriction" for some code
+         - The "BSD 3-clause License" for some code
+         - The "BSD 2-clause License" for some code
+    - All other files: the "GNU LGPL".
 
-  The "GNU LGPL" with "unRAR license restriction" means that you must follow both 
-  "GNU LGPL" rules and "unRAR license restriction" rules.
+  Redistributions in binary form must reproduce related license information from this file.
 
-
+  Note:
+    You can use 7-Zip on any computer, including a computer in a commercial
+    organization. You don't need to register or pay for 7-Zip.
 
 
 GNU LGPL information
@@ -34,9 +34,7 @@ GNU LGPL information
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
     Lesser General Public License for more details.
 
-    You should have received a copy of the GNU Lesser General Public
-    License along with this library; if not, 
-    you can get a copy of the GNU Lesser General Public License from
+    You can receive a copy of the GNU Lesser General Public License from
     http://www.gnu.org/
 
 
@@ -47,18 +45,16 @@ BSD 3-clause License in 7-Zip code
 
   The "BSD 3-clause License" is used for the following code in 7z.dll
     1) LZFSE data decompression.
-         CPP/7zip/Compress/LzfseDecoder.cpp.
        That code was derived from the code in the "LZFSE compression library" developed by Apple Inc,
        that also uses the "BSD 3-clause License".
     2) ZSTD data decompression.
-         C/ZstdDec.c
        that code was developed using original zstd decoder code as reference code.
        The original zstd decoder code was developed by Facebook Inc,
        that also uses the "BSD 3-clause License".
 
   Copyright (c) 2015-2016, Apple Inc. All rights reserved.
   Copyright (c) Facebook, Inc. All rights reserved.
-  Copyright (c) 2023-2025 Igor Pavlov.
+  Copyright (c) 2023-2026 Igor Pavlov.
 
 Text of the "BSD 3-clause License"
 ----------------------------------
@@ -97,12 +93,11 @@ BSD 2-clause License in 7-Zip code
 ----------------------------------
 
   The "BSD 2-clause License" is used for the XXH64 code in 7-Zip.
-    C/Xxh64.c
 
   XXH64 code in 7-Zip was derived from the original XXH64 code developed by Yann Collet.
 
   Copyright (c) 2012-2021 Yann Collet.
-  Copyright (c) 2023-2025 Igor Pavlov.
+  Copyright (c) 2023-2026 Igor Pavlov.
 
 Text of the "BSD 2-clause License"
 ----------------------------------
