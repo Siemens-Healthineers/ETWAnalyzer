@@ -237,7 +237,7 @@ namespace ETWAnalyzer.Extractors.CPU
                         continue;
                     }
 
-                    string waitTag = slice.SwitchIn.Stack?.GetStackTagPath(mapper);
+                    string waitTag = GetStackTagPath(slice.SwitchIn?.Stack, mapper);
                     if (waitTag == null)
                     {
                         continue;
@@ -330,7 +330,7 @@ namespace ETWAnalyzer.Extractors.CPU
                 perProcessStackTags.Add(key, stacktagDurations);
             }
 
-            string stackTag = sample.Stack?.GetStackTagPath(stacktagMapper) ?? DefaultStackTag;
+            string stackTag = GetStackTagPath(sample.Stack, stacktagMapper) ?? DefaultStackTag;
             if (!addDefaultTag && stackTag == DefaultStackTag) // ignore unimportant processes such as conhost ... 
             {
                 return;
@@ -349,6 +349,39 @@ namespace ETWAnalyzer.Extractors.CPU
             duration.FirstOccurence = duration.FirstOccurence > sampleTime ? sampleTime : duration.FirstOccurence;
             duration.FirstLastOccurenceDuration = sampleTime - duration.FirstOccurence;
             duration.CPUInMsInternal += (double)sample.Weight.TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// Number of stacks for which the stack tag could not be determined.
+        /// </summary>
+        int myStackTagErrors;
+
+        /// <summary>
+        /// Get the stack tag path of a stack. TraceProcessing throws a NullReferenceException inside StackSnapshot.GetStackTagPath
+        /// for some corrupt stacks. Such stacks are skipped instead of failing the whole extraction.
+        /// </summary>
+        /// <param name="stack">Stack. Can be null.</param>
+        /// <param name="mapper">Stack tag mapper.</param>
+        /// <returns>Stack tag path or null when the stack is null or the stack tag could not be determined.</returns>
+        string GetStackTagPath(IStackSnapshot stack, IStackTagMapper mapper)
+        {
+            if (stack == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return stack.GetStackTagPath(mapper);
+            }
+            catch (NullReferenceException ex)
+            {
+                if (myStackTagErrors++ == 0)
+                {
+                    Logger.Warn($"Could not determine stack tag of stack. Skipping all further corrupt stacks. Exception: {ex}");
+                }
+                return null;
+            }
         }
     }
 }
