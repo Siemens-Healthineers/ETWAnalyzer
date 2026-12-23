@@ -102,6 +102,56 @@ namespace ETWAnalyzer.TraceProcessorHelpers
         /// DelayedAckFrequency:UInt32, Rack:UInt32, TailLossProbe:UInt32
         /// </summary>
         public const int TcpTemplateParameters = 1223;
+
+        /// <summary>
+        /// Logged when a connection enters loss recovery (fast retransmit). One event per recovery episode.
+        /// Fields: Tcb:Pointer, SndUna:UInt32, SndMax:UInt32
+        /// </summary>
+        public const int TcpLossRecoveryEntry = 1078;
+
+        /// <summary>
+        /// Logged when the send tracker marks a sent segment for retransmission (fast retransmit, RACK, tail loss probe).
+        /// Fields: Tcb:Pointer, Start:UInt32, End:UInt32, Timestamps:UInt32, InFlightCount:UInt32, SackedBytes:UInt32, BytesInFlight:UInt32
+        /// </summary>
+        public const int TcpSendTrackerMarkRexmit = 1584;
+
+        /// <summary>
+        /// Values of the TCP_CONGESTION_ALGORITHM_ValueMap used by the CongestionAlgorithm field of
+        /// <see cref="TcpTemplateParameters"/> and <see cref="TcpConnectionSummary"/>.
+        /// </summary>
+        public enum TCP_CONGESTION_ALGORITHM : UInt32
+        {
+            Default = 0,
+            NewReno = 1,
+            CTCP = 2,
+            DCTCP = 3,
+            LEDBAT = 4,
+            CUBIC = 5,
+            BBR2 = 6,
+        }
+
+        /// <summary>
+        /// Congestion algorithm field of <see cref="TcpTemplateParameters"/> and <see cref="TcpConnectionSummary"/>
+        /// </summary>
+        public const string CongestionAlgorithmField = "CongestionAlgorithm";
+
+        /// <summary>
+        /// Start sequence number of a segment in <see cref="TcpSendTrackerMarkRexmit"/>
+        /// </summary>
+        public const string StartField = "Start";
+
+        /// <summary>
+        /// End sequence number of a segment in <see cref="TcpSendTrackerMarkRexmit"/>
+        /// </summary>
+        public const string EndField = "End";
+
+        /// <summary>
+        /// Get display name of a TCP_CONGESTION_ALGORITHM_ValueMap value. Unknown values are returned as number.
+        /// </summary>
+        public static string GetCongestionAlgorithmName(UInt32 value)
+        {
+            return Enum.IsDefined(typeof(TCP_CONGESTION_ALGORITHM), value) ? ((TCP_CONGESTION_ALGORITHM)value).ToString() : value.ToString();
+        }
         /// <summary>
         /// Fields: Tcb, LocalAddress, RemoteAddress 
         /// </summary>

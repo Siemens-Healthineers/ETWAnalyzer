@@ -80,6 +80,11 @@ namespace ETWAnalyzer.Extractors.TCP
         public UInt32 Timeouts { get; set; }
         public UInt32 FastRetransmissions { get; set; }
 
+        /// <summary>
+        /// Congestion algorithm name. Only present in newer versions of the event, null otherwise.
+        /// </summary>
+        public string CongestionAlgorithm { get; set; }
+
         public DateTimeOffset Timestamp { get; set; }
 
         public TcpConnectionSummary(IGenericEvent ev)
@@ -95,6 +100,10 @@ namespace ETWAnalyzer.Extractors.TCP
             BytesRetrans = ev.Fields["BytesRetrans"].AsUInt32;
             Timeouts = ev.Fields["Timeouts"].AsUInt32;
             FastRetransmissions = ev.Fields["FastRetran"].AsUInt32;
+            if (ev.Fields.ContainsKey(TcpETWConstants.CongestionAlgorithmField))
+            {
+                CongestionAlgorithm = TcpETWConstants.GetCongestionAlgorithmName(ev.Fields[TcpETWConstants.CongestionAlgorithmField].AsUInt32);
+            }
             Timestamp = ev.Timestamp.ConvertToTime();
         }
 

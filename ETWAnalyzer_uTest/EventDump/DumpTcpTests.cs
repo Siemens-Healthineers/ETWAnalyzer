@@ -1,4 +1,4 @@
-﻿using ETWAnalyzer.EventDump;
+using ETWAnalyzer.EventDump;
 using System;
 using Xunit;
 using ETWAnalyzer.Commands;
@@ -183,6 +183,76 @@ namespace ETWAnalyzer_uTest.EventDump
             MatchData g2 = result.Find(x => x.Connection.RemoteIpAndPort.Address == "5.6.7.8");
             Assert.Equal(1, g2.InputConnectionCount);
             Assert.Equal(50UL, g2.Connection.BytesSent);
+        }
+
+        [Fact]
+        public void Aggregate_Sums_Loss_Recovery_And_Retransmitted_Segments_And_Joins_Congestion_Algorithms()
+        {
+            DumpTcp dumper = new() { GroupBy = DumpCommand.GroupByModes.SourceIpPortRemoteIp };
+
+            MatchData m1 = CreateMatch("1.2.3.4", 443, bytesSent: 100, bytesReceived: 1000, datagramsSent: 2, datagramsReceived: 4, sendRate: 10, receiveRate: 20);
+            MatchData m2 = CreateMatch("1.2.3.4", 8080, bytesSent: 300, bytesReceived: 3000, datagramsSent: 6, datagramsReceived: 8, sendRate: 30, receiveRate: 40);
+            MatchData m3 = CreateMatch("1.2.3.4", 9000, bytesSent: 300, bytesReceived: 3000, datagramsSent: 6, datagramsReceived: 8, sendRate: 30, receiveRate: 40);
+
+            var s1 = (TcpConnectionStatistics)m1.Connection.Statistics;
+            s1.LossRecoveryCount = 2; s1.RetransmittedSegments = 5; s1.RetransmittedBytes = 7300; s1.CongestionAlgorithm = "CUBIC";
+            var s2 = (TcpConnectionStatistics)m2.Connection.Statistics;
+            s2.LossRecoveryCount = 1; s2.RetransmittedSegments = 1; s2.RetransmittedBytes = 1460; s2.CongestionAlgorithm = "BBR2";
+            // m3 was extracted by an older version without these values
+
+            MatchData group = Assert.Single(dumper.AggregateConnections(new[] { m1, m2, m3 }));
+            ITcpConnectionStatistics congestion = group.Connection.Statistics;
+
+            Assert.Equal(3UL, congestion.LossRecoveryCount);
+            Assert.Equal(6UL, congestion.RetransmittedSegments);
+            Assert.Equal(8760UL, congestion.RetransmittedBytes);
+            Assert.Equal("BBR2/CUBIC", congestion.CongestionAlgorithm);
+        }
+
+        [Fact]
+        public void Loss_Recovery_MinMax_Filters_And_SortOrders_Are_Parsed()
+        {
+            var args = new string[] { "-dump", "TCP", "-MinMaxFastRetransCount", "1", "-MinMaxRexmitSegments", "2", "10", "-MinMaxRexmitBytes", "1460", "-SortBy", "RexmitBytes" };
+            DumpCommand dump = (DumpCommand)CommandFactory.CreateCommand(args);
+            dump.Parse();
+            dump.Run();
+            DumpTcp tcpDumper = (DumpTcp)dump.myCurrentDumper;
+
+            Assert.Equal(1UL, tcpDumper.MinMaxFastRetransCount.Min);
+            Assert.Equal(2UL, tcpDumper.MinMaxRexmitSegments.Min);
+            Assert.Equal(10UL, tcpDumper.MinMaxRexmitSegments.Max);
+            Assert.Equal(1460UL, tcpDumper.MinMaxRexmitBytes.Min);
+            Assert.Equal(DumpCommand.SortOrders.RexmitBytes, tcpDumper.SortOrder);
+        }
+
+        [Fact]
+        public void Congestion_Filter_Is_Parsed_And_Supports_Wildcards()
+        {
+            var args = new string[] { "-dump", "TCP", "-Congestion", "*bbr*" };
+            DumpCommand dump = (DumpCommand)CommandFactory.CreateCommand(args);
+            dump.Parse();
+            dump.Run();
+            DumpTcp tcpDumper = (DumpTcp)dump.myCurrentDumper;
+
+            Assert.True(tcpDumper.CongestionFilter.Value("BBR2"));
+            Assert.False(tcpDumper.CongestionFilter.Value("CUBIC"));
+            Assert.False(tcpDumper.CongestionFilter.Value(""));
+        }
+
+        [Theory]
+        [InlineData("FastRetransCount", 2)]
+        [InlineData("RexmitSegments", 5)]
+        [InlineData("RexmitBytes", 7300)]
+        public void SortBy_Loss_Recovery_Values(string sortOrder, int expected)
+        {
+            DumpTcp dumper = new() { SortOrder = Enum.Parse<DumpCommand.SortOrders>(sortOrder) };
+            MatchData withData = CreateMatch("1.2.3.4", 443, bytesSent: 100, bytesReceived: 1000, datagramsSent: 2, datagramsReceived: 4, sendRate: 10, receiveRate: 20);
+            var stats = (TcpConnectionStatistics)withData.Connection.Statistics;
+            stats.LossRecoveryCount = 2; stats.RetransmittedSegments = 5; stats.RetransmittedBytes = 7300;
+            MatchData withoutData = CreateMatch("1.2.3.4", 8080, bytesSent: 100, bytesReceived: 1000, datagramsSent: 2, datagramsReceived: 4, sendRate: 10, receiveRate: 20);
+
+            Assert.Equal(expected, dumper.SortBy(withData));
+            Assert.Equal(0, dumper.SortBy(withoutData));
         }
 
         [Fact]

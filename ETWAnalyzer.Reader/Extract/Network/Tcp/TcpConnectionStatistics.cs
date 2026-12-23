@@ -1,4 +1,4 @@
-﻿//// SPDX-FileCopyrightText:  © 2025 Siemens Healthcare GmbH
+//// SPDX-FileCopyrightText:  © 2025 Siemens Healthcare GmbH
 //// SPDX-License-Identifier:   MIT
 
 
@@ -11,6 +11,27 @@ namespace ETWAnalyzer.Extract.Network.Tcp
     /// </summary>
     public class TcpConnectionStatistics : ITcpConnectionStatistics
     {
+        /// <summary>
+        /// Congestion control algorithm of the connection (e.g. CUBIC, BBR2, NewReno, CTCP, DCTCP, LEDBAT) from the TcpConnectionSummary event
+        /// when the connection was closed, or from the TcpTemplateParameters event when the connection was established.
+        /// </summary>
+        public string CongestionAlgorithm { get; internal set; }
+
+        /// <summary>
+        /// Number of loss recovery (fast retransmit) episodes from TcpLossRecoveryEntry events. Matches FastRetran of the connection summary.
+        /// </summary>
+        public ulong? LossRecoveryCount { get; internal set; }
+
+        /// <summary>
+        /// Number of sent segments marked for retransmission (TcpSendTrackerMarkRexmit events). Includes fast retransmit, RACK and tail loss probe repairs.
+        /// </summary>
+        public ulong? RetransmittedSegments { get; internal set; }
+
+        /// <summary>
+        /// Bytes of all segments marked for retransmission. Matches BytesRetrans of the connection summary.
+        /// </summary>
+        public ulong? RetransmittedBytes { get; internal set; }
+
         /// <summary>
         /// TCP keep alive events were found. This will only be true for connections living long 
         /// enough after the TCP keepalive timer did fire.
@@ -138,11 +159,16 @@ namespace ETWAnalyzer.Extract.Network.Tcp
         /// <param name="aggregatedReceiveRateBySourceIPPortTargetIP"></param>
         /// <param name="aggregatedSendRateBySourceIPTargetIP"></param>
         /// <param name="aggregatedReceiveRateBySourceIPTargetIP"></param>
+        /// <param name="lossRecoveryCount"></param>
+        /// <param name="retransmittedSegments"></param>
+        /// <param name="retransmittedBytes"></param>
+        /// <param name="congestionAlgorithm"></param>
         public TcpConnectionStatistics(DateTimeOffset? lastSent, DateTimeOffset? lastReceived, bool? keepAlive, double? maxSendDelayS, double? maxReceiveDelayS, 
               ulong? dataBytesIn, ulong? dataBytesOut, ulong? segmentsIn, ulong? segmentsOut, ulong? sendPostedPosted, ulong? sendPostedInjected, DateTimeOffset? rstReceivedTime,
               double? averageSendRate = null, double? averageReceiveRate = null,
               double? aggregatedSendRateBySourceIPPortTargetIP = null, double? aggregatedReceiveRateBySourceIPPortTargetIP = null,
-              double? aggregatedSendRateBySourceIPTargetIP = null, double? aggregatedReceiveRateBySourceIPTargetIP = null)
+              double? aggregatedSendRateBySourceIPTargetIP = null, double? aggregatedReceiveRateBySourceIPTargetIP = null,
+              ulong? lossRecoveryCount = null, ulong? retransmittedSegments = null, ulong? retransmittedBytes = null, string congestionAlgorithm = null)
         {
             LastSent = lastSent;
             LastReceived = lastReceived;
@@ -162,6 +188,10 @@ namespace ETWAnalyzer.Extract.Network.Tcp
             AggregatedReceiveRateBySourceIPPortTargetIP = aggregatedReceiveRateBySourceIPPortTargetIP;
             AggregatedSendRateBySourceIPTargetIP = aggregatedSendRateBySourceIPTargetIP;
             AggregatedReceiveRateBySourceIPTargetIP = aggregatedReceiveRateBySourceIPTargetIP;
+            LossRecoveryCount = lossRecoveryCount;
+            RetransmittedSegments = retransmittedSegments;
+            RetransmittedBytes = retransmittedBytes;
+            CongestionAlgorithm = congestionAlgorithm;
         }
     }
 }

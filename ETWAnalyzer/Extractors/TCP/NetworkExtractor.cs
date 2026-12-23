@@ -204,7 +204,73 @@ namespace ETWAnalyzer.Extractors.TCP
             UpdateKeepAliveStatistics(results);
             UpdatePostedStatistics(results, sentByConnection.Item1);
             DetectSendOrderIssues(results, sentByConnection, connect2Idx);
+            UpdateCongestionStatistics(results);
             AddConnectionStatistics(results);
+        }
+
+        /// <summary>
+        /// Loss recovery episodes per connection
+        /// </summary>
+        readonly List<TcpLossRecoveryEntry> myLossRecoveryEntries = new();
+
+        /// <summary>
+        /// Segments marked for retransmission per connection
+        /// </summary>
+        readonly List<TcpSendTrackerMarkRexmit> myMarkRexmits = new();
+
+        /// <summary>
+        /// Template parameters logged at connection establishment which contain the congestion algorithm
+        /// </summary>
+        readonly List<TcpTemplateParameters> myTemplateParameters = new();
+
+        /// <summary>
+        /// Count loss recovery episodes and retransmitted segments/bytes per connection and set the congestion algorithm from the
+        /// template parameters. The connection summary (see <see cref="AddConnectionStatistics"/>) overrides the algorithm later
+        /// since it is logged when the connection is closed.
+        /// </summary>
+        private void UpdateCongestionStatistics(ETWExtract results)
+        {
+            ILookup<ulong, TcpConnection> byTcb = results.Network.TcpData.Connections.ToLookup(x => x.Tcb);
+
+            TcpConnectionStatistics FindStats(ulong tcb, DateTimeOffset time)
+            {
+                foreach (TcpConnection connection in byTcb[tcb])
+                {
+                    if (connection.IsMatching(tcb, time))
+                    {
+                        return connection.Statistics;
+                    }
+                }
+                return null;
+            }
+
+            foreach (TcpLossRecoveryEntry entry in myLossRecoveryEntries)
+            {
+                TcpConnectionStatistics stats = FindStats(entry.Tcb, entry.Timestamp);
+                if (stats != null)
+                {
+                    stats.LossRecoveryCount = stats.LossRecoveryCount.GetValueOrDefault() + 1;
+                }
+            }
+
+            foreach (TcpSendTrackerMarkRexmit mark in myMarkRexmits)
+            {
+                TcpConnectionStatistics stats = FindStats(mark.Tcb, mark.Timestamp);
+                if (stats != null)
+                {
+                    stats.RetransmittedSegments = stats.RetransmittedSegments.GetValueOrDefault() + 1;
+                    stats.RetransmittedBytes = stats.RetransmittedBytes.GetValueOrDefault() + mark.Bytes;
+                }
+            }
+
+            foreach (TcpTemplateParameters parameters in myTemplateParameters)
+            {
+                TcpConnectionStatistics stats = FindStats(parameters.Tcb, parameters.Timestamp);
+                if (stats != null)
+                {
+                    stats.CongestionAlgorithm = parameters.CongestionAlgorithm;
+                }
+            }
         }
 
         private ILookup<TcpRequestConnect, TcpTemplateChanged> UpdateConnectionForTemplateChangeEvents(ETWExtract results, ref ILookup<ulong, TcpRequestConnect> connectionsByTcb)
@@ -483,6 +549,10 @@ namespace ETWAnalyzer.Extractors.TCP
                         connection.Statistics.DataBytesOut = summary.DataBytesOut;
                         connection.Statistics.SegmentsIn = summary.DataSegmentsIn;
                         connection.Statistics.SegmentsOut = summary.DataSegmentsOut;
+                        if (summary.CongestionAlgorithm != null)
+                        {
+                            connection.Statistics.CongestionAlgorithm = summary.CongestionAlgorithm;
+                        }
                         break;
                     }
                 }
@@ -493,6 +563,10 @@ namespace ETWAnalyzer.Extractors.TCP
                     allTcbConnections[0].Statistics.DataBytesOut = summary.DataBytesOut;
                     allTcbConnections[0].Statistics.SegmentsIn = summary.SegmentsIn;
                     allTcbConnections[0].Statistics.SegmentsOut = summary.SegmentsOut;
+                    if (summary.CongestionAlgorithm != null)
+                    {
+                        allTcbConnections[0].Statistics.CongestionAlgorithm = summary.CongestionAlgorithm;
+                    }
                 }
             }
         }
@@ -619,6 +693,21 @@ namespace ETWAnalyzer.Extractors.TCP
                         break;
                     case TcpETWConstants.TcpTailLossProbe:
                         OnTailLossProbe(ev);
+                        break;
+                    case TcpETWConstants.TcpLossRecoveryEntry:
+                        if (IsInTimeRange(ev.Timestamp))
+                        {
+                            myLossRecoveryEntries.Add(new TcpLossRecoveryEntry(ev));
+                        }
+                        break;
+                    case TcpETWConstants.TcpSendTrackerMarkRexmit:
+                        if (IsInTimeRange(ev.Timestamp))
+                        {
+                            myMarkRexmits.Add(new TcpSendTrackerMarkRexmit(ev));
+                        }
+                        break;
+                    case TcpETWConstants.TcpTemplateParameters:
+                        myTemplateParameters.Add(new TcpTemplateParameters(ev));  // Logged at connection establishment. Contains the congestion algorithm.
                         break;
                     case TcpETWConstants.TcpRequestConnect:  // used only for remote connection attempts
                         OnConnect(ev, results);
@@ -1240,6 +1329,9 @@ namespace ETWAnalyzer.Extractors.TCP
             myTemplateChangedEvents.Clear();
             myTcpConnectionRundowns.Clear();
             myTcpConnectionSummaries.Clear();
+            myLossRecoveryEntries.Clear();
+            myMarkRexmits.Clear();
+            myTemplateParameters.Clear();
             myTcpDisconnectTcbRtoTimeout.Clear();
             myGenericEvents = null;
         }

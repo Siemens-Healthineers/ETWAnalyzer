@@ -30,6 +30,52 @@ For each TCP connection the following data is extracted:
     - Invidual TCP retransmission events with time (*-ShowRetransmit*). Default is local time. It can be changed with *[-timefmt s](DumpProcessCommand.md)* or *here* t          o 
       WPA time or you current analyzing machine time.
     - Min/Max/Median of all retransmission events (shown with *-Details*).
+    - These events are only logged when the retransmission **timer** expires. With SACK and RACK (Windows default) most losses are repaired 
+      by fast retransmit without a timer, so the following columns show the real packet loss repair:
+    - **Fast Retrans Count** (```-column FastRetransCount```): Number of fast retransmit (loss recovery) episodes from *TcpLossRecoveryEntry* events. 
+      One episode is counted each time the sender enters fast recovery, independent of how many segments are resent within it. 
+      It matches the FastRetran value of the TcpConnectionSummary event.
+    - **Rexmit Segments** (```-column RexmitSegments```): Number of sent segments the TCP send tracker marked for retransmission (*TcpSendTrackerMarkRexmit* events). 
+      Includes fast retransmit, RACK and tail loss probe repairs.
+    - **Rexmit Bytes** (shown with *-Details* or ```-column +RexmitBytes```): Bytes of all segments marked for retransmission. 
+      It matches the BytesRetrans value of the TcpConnectionSummary event. 
+    - Sort connections with ```-SortBy FastRetransCount```, ```-SortBy RexmitSegments``` or ```-SortBy RexmitBytes```. 
+      Filter connections with ```-MinMaxFastRetransCount xx yy```, ```-MinMaxRexmitSegments xx yy``` and ```-MinMaxRexmitBytes xx yy```. 
+      E.g. ```-dump TCP -SortBy RexmitBytes -MinMaxFastRetransCount 1 -TopN 10``` shows the 10 connections with the most retransmitted bytes which had at least one fast retransmit.
+      Connections extracted with older ETWAnalyzer versions have no values and are treated as 0.
+- **CC** (```-column CongestionAlgorithm```): Congestion control algorithm (CUBIC, BBR2, NewReno, CTCP, DCTCP, LEDBAT) of the connection from the TcpConnectionSummary event
+  or, for connections which are still open at trace end, from the *TcpTemplateParameters* event logged when the connection was established. 
+  This shows if e.g. ```netsh int tcp set supplemental template=internet congestionprovider=bbr2``` was in effect for a connection.
+  Filter connections by algorithm with ```-Congestion xx``` which supports wildcards, e.g. ```-Congestion bbr*``` or ```-Congestion CUBIC```. 
+  Connections without a known algorithm (extracted by older versions or opened before the trace started without rundown) have an empty value and are excluded by such filters.
+- **Troubleshooting with loss columns:** The columns answer different questions. Rexmit Segments/Bytes tell **how much** was lost, Fast Retrans Count tells **how often** 
+  the sender had to react (each episode reduces the congestion window once, regardless of how many segments were lost in it), 
+  and Retransmit Count tells how often loss detection failed and the expensive retransmission timer (>= 300 ms stall) had to fire.
+  Throughput of loss based algorithms (CUBIC, NewReno) depends on the episode rate and not on the lost byte count (Mathis: throughput ~ MSS/(RTT*sqrt(p)) where p is the loss event rate).
+
+  | Derived value | Meaning |
+  |---|---|
+  | Rexmit Bytes / Sent Bytes | Packet loss rate on the path and wasted bandwidth. |
+  | Fast Retrans Count / s or per MB sent | How often the congestion window was reduced. Determines throughput. Compare rates, not absolute counts, between traces of different length. |
+  | Rexmit Segments / Fast Retrans Count | Loss pattern: isolated drops (~1) or bursts (> 3). |
+  | Fast Retrans Count vs Retransmit Count | Is fast recovery working or are losses detected only by timer? |
+  | CC | Which algorithm produced the observed behavior. |
+
+  | Pattern | Likely cause |
+  |---|---|
+  | Segments/episode ~1, steady episode rate | Random link loss (WAN, WiFi, lossy line). More parallel connections or BBR helps, buffer tuning does not. |
+  | Segments/episode > 3 | Burst loss: router queue overflow, policer/shaper, or sender overshoot (slow start, BBR probing). Check buffers and pacing. |
+  | Many episodes, low loss rate | Every small loss costs a window cut. Throughput is congestion control limited, not bandwidth limited. |
+  | Few episodes, high Retransmit Count | Window too small to trigger duplicate ACKs (chatty or application limited traffic). Each timeout stalls for >= RTO. |
+  | Rexmit Segments without Fast Retrans Count | Repairs by tail loss probe or RACK timer, typical for small or application limited sends. |
+  | High loss rate, few long episodes, low throughput | Heavy loss inside recovery. Check path quality. |
+
+  Example: A 100 MBit/s WAN link with 1% random loss and 95 ms RTT showed for CUBIC a Fast Retrans Count of 95 and 116 Rexmit Segments (1.2 segments/episode = random loss). 
+  The same link with BBR2 showed a Fast Retrans Count of 135 and 249 Rexmit Segments (1.8 segments/episode) because BBR2 keeps more data in flight per round trip so a single 
+  round sees more losses, which triggers the BBR2 loss threshold (~2% per round) and reduces its bandwidth estimate. Retransmit Count was 0 for both connections.
+
+  Caveats: When aggregating many connections (e.g. ```-GroupBy```) the sums hide skew between connections. Check ratios per connection first.
+  Retransmitted segments can contain spurious retransmissions caused by packet reordering, which cannot be distinguished without D-SACK data.
 - **LastSentTime:** Last time a packet was sent on this connection. The last send time includes be also zero sized keep alive or control packets. 
   Use -MinMaxLastSentS
 - **MaxSendDelay:** Maximum time between to sent packets on this connection. Useful to find connections with their own keepalive implementation.
@@ -136,7 +182,7 @@ There are 4 possible values
 
 The default is Auto which uses for Windows Server editions DataCenter for low latency connections or Internet for the rest. The biggest
 difference is the retransmission timeout which is 300ms for Internet template and 20ms for the Datacenter template. 
-All client Operating systems (Windows 10/11) will always use the Internet Template. 
+Client operating systems always use the Internet template (a default transport filter maps all ports and destinations to it, see *Get-NetTransportFilter*). 
 The TCP Template settings can be seen for existing connection with the powershell command Get-NetTCPConnection
 
 ```
@@ -209,7 +255,21 @@ AutoReusePortRangeNumberOfPorts : 0
 
 On Windows Server you can change the Template settings with *Set-NetTCPSetting* and assign specific IP addresses with *New-NetTransportFilter* a hard coded
 TCP template if the automatic detection mechanism does not work for you. 
-On client operating systems you cannot change the TCP template settings in a supported way (Windows 10,11). The most important setting is MinRto(ms) which defines
+
+On Windows 11 client editions a subset of the Internet (and InternetCustom) template settings can be changed with *netsh* as Administrator:
+
+| Setting | Server | Windows 11 Client | Example |
+|---|---|---|---|
+| Congestion provider (CUBIC, BBR2, NewReno, ...) | Yes | Yes | ```netsh int tcp set supplemental template=internet congestionprovider=bbr2``` |
+| Congestion window restart | Yes | Yes | ```netsh int tcp set supplemental template=internet enablecwndrestart=enabled``` |
+| MinRto, initial congestion window, delayed ACK timeout/frequency, RACK, tail loss probe | Yes | No (*The request is not supported*) | ```netsh int tcp set supplemental template=internet minrto=300``` |
+| Any setting via *Set-NetTCPSetting* | Yes | No (*Property ... is read-only*) | ```Set-NetTCPSetting -SettingName Internet -MinRtoMs 300``` |
+| Datacenter templates | Yes | No | |
+
+The change is applied to new connections. Use the **CC** column of ```-dump TCP``` to verify which congestion algorithm a connection actually used. 
+To revert use ```netsh int tcp set supplemental template=internet congestionprovider=cubic enablecwndrestart=disabled```.
+
+The most important setting is MinRto(ms) which defines
 the minimum retransmission timeout. It is the time the TCP stack of Windows will resend packets if after the MinRto time no ACK from the receiver was returned.
 If that did not work Windows will resend the missing packet with a delay of MinRto where the delay is doubled on each round until ca. 9 retransmissions have occurred.
 After n failed retransmits Windows waits additionally ca. 10s and then resets the TCP connection by sending a RST packet (TcpDisconnectTcbRtoTimeout event) and close the connection on his side. 

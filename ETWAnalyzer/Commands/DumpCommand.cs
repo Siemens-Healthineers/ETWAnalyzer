@@ -377,8 +377,8 @@ namespace ETWAnalyzer.Commands
         "       -DnsQueryFilter xx        Filter by host name. Multiple filters are separated by ;" + Environment.NewLine;
 
         static readonly string TcpHelpStringHeader =
-        "  Tcp -filedir/fd Extract\\ or xx.json7z [-IpPort xx] [-SourceIpPort xx] [-RemoteIpPort xx] [-ShowRetransmits] [-TopN dd nn] [-SortBy ReceivedCount/SentCount/ReceivedSize/SentSize/TotalCount/TotalSize/ConnectTime/DisconnectTime/RetransmissionCount/RetransmissionTime/MaxRetransmissionTime/LastSentTime/LastReceivedTime/MaxReceiveDelay/MaxReceiveDelay/SendRate/ReceiveRate]" + Environment.NewLine +
-        "       [-SortRetransmitBy Delay/Time] [-Issue [Post]] [-MinMaxRetransDelayMs xx-yy] [-MinMaxRetransBytes xx-yy] [-MinMaxRetransCount xx-yy] [-MinMaxSentBytes xx-yy] [-MinMaxReceivedBytes xx-yy] [-TopNRetrans dd nn] [-OnlyClientRetransmit] [-Details] [-Stats] [-Tcb 0xdddddd]" + Environment.NewLine +
+        "  Tcp -filedir/fd Extract\\ or xx.json7z [-IpPort xx] [-SourceIpPort xx] [-RemoteIpPort xx] [-ShowRetransmits] [-TopN dd nn] [-SortBy ReceivedCount/SentCount/ReceivedSize/SentSize/TotalCount/TotalSize/ConnectTime/DisconnectTime/RetransmissionCount/RetransmissionTime/MaxRetransmissionTime/FastRetransCount/RexmitSegments/RexmitBytes/LastSentTime/LastReceivedTime/MaxReceiveDelay/MaxReceiveDelay/SendRate/ReceiveRate]" + Environment.NewLine +
+        "       [-SortRetransmitBy Delay/Time] [-Issue [Post]] [-MinMaxRetransDelayMs xx-yy] [-MinMaxRetransBytes xx-yy] [-MinMaxRetransCount xx-yy] [-MinMaxFastRetransCount xx-yy] [-MinMaxRexmitSegments xx-yy] [-MinMaxRexmitBytes xx-yy] [-MinMaxSentBytes xx-yy] [-MinMaxReceivedBytes xx-yy] [-TopNRetrans dd nn] [-OnlyClientRetransmit] [-Details] [-Stats] [-Tcb 0xdddddd] [-Congestion xx]" + Environment.NewLine +
         "       [-MinMaxLastReceivedS xx yy] [-MinMaxLastSentS xx yy] [-Column xx;yy] [-MinMaxConnect xx yy] [-MinMaxDisconnect xx zz] [-KeepAlive] [-MinMaxReceiveDelayS xx yy] [-MinMaxSentDelayS xx yy] [-MinMaxSendMBs xx yy] [-MinMaxRecMBs xx yy] [-MinMaxStatBytes/In/Out xx yy] [-MinMaxStatPackets/In/Out xx yy]  [-MinMaxPost xx yy] [-MinMaxInject xx yy]" + Environment.NewLine +
         "       [-Reset] [-MinMaxClientResetS xx yy]" + Environment.NewLine + 
         "       [-TimeFmt s,Local,LocalTime,UTC,UTCTime,Here,HereTime] [-TimeDigits d] [-csv xx.csv] [-NoCSVSeparator] [-NoCmdLine] [-NoDigitSep] [-Clip] [-TestsPerRun dd -SkipNTests dd] [-TestRunIndex dd -TestRunCount dd] [-MinMaxMsTestTimes xx-yy ...] [-ProcessName/pn xx.exe(pid)] " + Environment.NewLine +
@@ -399,7 +399,7 @@ namespace ETWAnalyzer.Commands
         "                                  SourceIpRemoteIp groups by source IP and remote IP regardless of source and remote port (sourceIP:* -> remote:*). Byte/packet/retransmission counts are summed and send/receive rates are byte weighted averaged." + Environment.NewLine +
         "       -TopN dd nn                Show top n connection by current sort order" + Environment.NewLine +
         "       -TopNRetrans dd nn         Show top n retransmission events when -ShowRetransmit is used" + Environment.NewLine +
-        "       -SortBy [...]              Default sort order is total bytes. Valid sort orders are ReceivedCount/SentCount/ReceivedSize/SentSize/TotalCount/TotalSize/ConnectTime/DisconnectTime/RetransmissionCount/RetransmissionTime/MaxRetransmissionTime" + Environment.NewLine +
+        "       -SortBy [...]              Default sort order is total bytes. Valid sort orders are ReceivedCount/SentCount/ReceivedSize/SentSize/TotalCount/TotalSize/ConnectTime/DisconnectTime/RetransmissionCount/RetransmissionTime/MaxRetransmissionTime/FastRetransCount/RexmitSegments/RexmitBytes" + Environment.NewLine +
         "                                  LastSentTime/LastReceivedTime/MaxReceiveDelay/MaxReceiveDelay/SendRate/ReceiveRate. Sort applies to totals per connection. RetransmissionTime is the sum of all Delays. MaxRetransmissionTime sorts connections by highest max retransmission delay." + Environment.NewLine +
         "       -Column xx;yy              Enable specific columns which are printed or exclude them by prepending them with !, or use + to add columns to default columns. Column wildards are supported. E.g. -column !Retrans* will hide all columns which start with Retrans in their name." + Environment.NewLine +
        $"                                  Valid column names are {String.Join(";", DumpTcp.ColumnNames.Take(10))}" + Environment.NewLine +
@@ -414,6 +414,7 @@ namespace ETWAnalyzer.Commands
         "       -MinMax/SentBytes/Received/Bytes xx yy Filter connections which have sent (-MinMaxSentBytes)/received (-MinMaxReivedBytes)/sent+received (-MinMaxBytes) at least xx bytes during trace session." + Environment.NewLine +
         "       -MinMax/Sent/Received/Packets xx yy  Filter sent (-MinMaxSentPackets), received (-MinMaxReceivedPackets) and send+receive (-MinMaxPackets) packet counts during trace session." + Environment.NewLine +
         "       -MinMaxRetransDelayMs/RetransBytes/RetransCount xx yy Filter for connections by retransmission delay/retransmitted bytes or retransmission count." + Environment.NewLine +
+        "       -MinMaxFastRetransCount/RexmitSegments/RexmitBytes xx yy Filter connections by fast retransmit (loss recovery) episodes, segments or bytes marked for retransmission." + Environment.NewLine +
         "       -MinMaxConnect/Disconnect xx yy Connect/Disconnect time filter in ETW session time in seconds. Use -MinMaxDisconnect 0 0 to find connections which are still active. Use -MinMaxConnect 0 0 to find connections which were already established when tracing was started." + Environment.NewLine +
         "       -MinMaxConnectionDurationS xx yy Filter connections which have a duration of at least xx yy seconds." + Environment.NewLine +
         "       -MinMaxLast/Sent/ReceivedS xx yy Filter connections for last send (-MinMaxLastSent)/receive (-MinMaxReceivedS) time in s. Use -MinMaxLastReceivedS 0 0 to find connections which have received no data. Use -MinMaxLastSentS 0 0 to find connections with no send activity." + Environment.NewLine +
@@ -422,7 +423,8 @@ namespace ETWAnalyzer.Commands
         "       -KeepAlive                 Filter connections which have TCP keepalive enabled. If the connection lifetime is  too short this might skip connections because no keepalive packet was sent." + Environment.NewLine + 
         "       -Details                   Show retransmit Max/Median/Min, connect/disconnect time, used TCP template setting, TCB pointer, ..." + Environment.NewLine +
         "       -Stats                     Show connection statistics collected by OS during connection close or at trace start for an existing connection (can go missing due to event loss). This includes transmitted byte/packet counts over connection lifetime." + Environment.NewLine +
-        "       -Tcb 0xdddddd              Filter by \"connection\" which is actually the Transfer Control Block pointer. Its value can be reused for new connections." + Environment.NewLine 
+        "       -Tcb 0xdddddd              Filter by \"connection\" which is actually the Transfer Control Block pointer. Its value can be reused for new connections." + Environment.NewLine +
+        "       -Congestion xx             Filter by congestion control algorithm (e.g. CUBIC, BBR2, *bbr*). Wildcards are supported. Use -column +CongestionAlgorithm to show it." + Environment.NewLine 
         ;
 
         static readonly string NetworkHelpStringHeader =
@@ -910,6 +912,9 @@ namespace ETWAnalyzer.Commands
             RetransmissionCount,
             RetransmissionTime,
             MaxRetransmissionTime,
+            FastRetransCount,
+            RexmitSegments,
+            RexmitBytes,
             LastReceivedTime,
             LastSentTime,
             MaxSendDelay,
@@ -1301,6 +1306,11 @@ namespace ETWAnalyzer.Commands
         public MinMaxRange<int> MinMaxRetransBytes { get; private set; } = new(2, null);  // by default filter retransmitted packets which are not 0 or 1 bytes which are often just ACKs or keepalive packets.
         public KeyValuePair<string, Func<string, bool>> TcbFilter { get; private set; } = new(null, _ => true);
 
+        /// <summary>
+        /// TCP only: filter for congestion control algorithm (e.g. CUBIC, BBR2).
+        /// </summary>
+        public KeyValuePair<string, Func<string, bool>> CongestionFilter { get; private set; } = new(null, _ => true);
+
         
         public MinMaxRange<ulong> MinMaxInject { get; private set; } = new();
         public MinMaxRange<ulong> MinMaxPost { get; private set; } = new();
@@ -1311,6 +1321,9 @@ namespace ETWAnalyzer.Commands
         public IssueTypes IssueType { get; private set; } = IssueTypes.None;
 
         public MinMaxRange<int> MinMaxRetransCount { get; private set; } = new();
+        public MinMaxRange<ulong> MinMaxFastRetransCount { get; private set; } = new();
+        public MinMaxRange<ulong> MinMaxRexmitSegments { get; private set; } = new();
+        public MinMaxRange<ulong> MinMaxRexmitBytes { get; private set; } = new();
 
         public bool ShowRetransmit {get; private set; }
         public SortOrders RetransSortOrder { get; private set; }
@@ -1717,6 +1730,10 @@ namespace ETWAnalyzer.Commands
                         string tcpFilter = GetNextNonArg(curArg);
                         TcbFilter =             new KeyValuePair<string, Func<string, bool>>(tcpFilter, Matcher.CreateMatcher(tcpFilter));
                         break;
+                    case "-congestion":
+                        string congestionFilter = GetNextNonArg("-congestion");
+                        CongestionFilter =      new KeyValuePair<string, Func<string, bool>>(congestionFilter, Matcher.CreateMatcher(congestionFilter));
+                        break;
                     case "-object":
                         string objectFilter = GetNextNonArg("-object");
                         ObjectFilter =          new KeyValuePair<string, Func<string, bool>>(objectFilter, Matcher.CreateMatcher(objectFilter));
@@ -1844,6 +1861,15 @@ namespace ETWAnalyzer.Commands
                         break;
                     case "-minmaxretranscount":
                         MinMaxRetransCount = GetIntRange("-minmaxretranscount", Units.SameUnit);
+                        break;
+                    case "-minmaxfastretranscount":
+                        MinMaxFastRetransCount = GetULongRange("-minmaxfastretranscount", Units.SameUnit);
+                        break;
+                    case "-minmaxrexmitsegments":
+                        MinMaxRexmitSegments = GetULongRange("-minmaxrexmitsegments", Units.SameUnit);
+                        break;
+                    case "-minmaxrexmitbytes":
+                        MinMaxRexmitBytes = GetULongRange("-minmaxrexmitbytes", Units.SameUnit);
                         break;
                     case "-minmaxretransbytes":
                         MinMaxRetransBytes = GetIntRange("-minmaxretransbytes", Units.SameUnit);
@@ -3010,6 +3036,9 @@ namespace ETWAnalyzer.Commands
                             ShowRetransmit = ShowRetransmit,
                             OnlyClientRetransmit = OnlyClientRetransmit,
                             MinMaxRetransCount = MinMaxRetransCount,
+                            MinMaxFastRetransCount = MinMaxFastRetransCount,
+                            MinMaxRexmitSegments = MinMaxRexmitSegments,
+                            MinMaxRexmitBytes = MinMaxRexmitBytes,
                             MinMaxDisconnect = MinMaxDisconnect,
                             MinMaxConnect = MinMaxConnect,
                             MinMaxReceivedS = MinMaxReceivedS,
@@ -3025,6 +3054,7 @@ namespace ETWAnalyzer.Commands
                             Reset = Reset,
                             IssueType = IssueType,
                             TcbFilter = TcbFilter,
+                            CongestionFilter = CongestionFilter,
                             ZeroTimeMode = ZeroTimeMode,
                             ZeroTimeFilter = ZeroTimeFilter,
                             ZeroTimeProcessNameFilter = ZeroTimeProcessNameFilter,

@@ -1,4 +1,4 @@
-﻿//// SPDX-FileCopyrightText:  © 2023 Siemens Healthcare GmbH
+//// SPDX-FileCopyrightText:  © 2023 Siemens Healthcare GmbH
 //// SPDX-License-Identifier:   MIT
 
 using ETWAnalyzer.Commands;
@@ -34,6 +34,9 @@ namespace ETWAnalyzer.EventDump
             SortOrders.RetransmissionCount,
             SortOrders.RetransmissionTime,
             SortOrders.MaxRetransmissionTime,
+            SortOrders.FastRetransCount,
+            SortOrders.RexmitSegments,
+            SortOrders.RexmitBytes,
             SortOrders.LastReceivedTime,
             SortOrders.LastSentTime,
             SortOrders.SendRate,
@@ -80,12 +83,32 @@ namespace ETWAnalyzer.EventDump
         public MinMaxRange<double> MinMaxConnectionDurationS { get; internal set; } = new();
         public bool ShowRetransmit { get; internal set; }
         public KeyValuePair<string, Func<string, bool>> TcbFilter { get; internal set; } = new KeyValuePair<string, Func<string, bool>>(null, x => true);
+
+        /// <summary>
+        /// Filter for congestion control algorithm (e.g. CUBIC, BBR2). Connections without known algorithm are matched against an empty string.
+        /// </summary>
+        public KeyValuePair<string, Func<string, bool>> CongestionFilter { get; internal set; } = new KeyValuePair<string, Func<string, bool>>(null, x => true);
         public SortOrders RetransSortOrder { get; internal set; }
         public SkipTakeRange TopNRetrans { get; internal set; } = new SkipTakeRange();
         public MinMaxRange<ulong> MinMaxSentBytes { get; internal set; } = new();
         public MinMaxRange<ulong> MinMaxReceivedBytes { get; internal set; } = new();
         public bool OnlyClientRetransmit { get; internal set; }
         public MinMaxRange<int> MinMaxRetransCount { get; internal set; } = new();
+
+        /// <summary>
+        /// Filter for fast retransmit (loss recovery) episodes per connection.
+        /// </summary>
+        public MinMaxRange<ulong> MinMaxFastRetransCount { get; internal set; } = new();
+
+        /// <summary>
+        /// Filter for segments marked for retransmission per connection.
+        /// </summary>
+        public MinMaxRange<ulong> MinMaxRexmitSegments { get; internal set; } = new();
+
+        /// <summary>
+        /// Filter for bytes marked for retransmission per connection.
+        /// </summary>
+        public MinMaxRange<ulong> MinMaxRexmitBytes { get; internal set; } = new();
 
         public TotalModes? ShowTotal { get; internal set; }
 
@@ -153,10 +176,11 @@ namespace ETWAnalyzer.EventDump
                 string[] columms = new string[]
                     {   Col_CSVOptions, "Directory", Col_FileName, Col_Date, Col_TestCase, Col_TestTimeinms, Col_Baseline, Col_Process, Col_ProcessName, "Start Time", "End Time", "Duration in s",
                         "SourceIP","Source Port", "DestinationIP", "Destination Port", "TCB", "ConnectionIdx", "Sent Packets (Total per connection)", "Sent Bytes (Total per connection)", "Received Packets (Total per connection)", "Received Bytes (Total per connection)",
-                        "Retransmitted Packets (Total per connection)", "% Retransmitted Packets (Total per connection)", "TCP Template", "Connection Open Time", "Connection Close Time", Col_ClientResetTime,
+                        "Retransmitted Packets (Total per connection)", "% Retransmitted Packets (Total per connection)", "Fast Retrans Count", "Retransmitted Segments", "Retransmitted Bytes", "TCP Template", "Connection Open Time", "Connection Close Time", Col_ClientResetTime,
                         Col_LastSentTime, Col_LastReceivedTime, Col_KeepAlive, Col_MaxReceiveDelay, Col_MaxSendDelay, "SendRate (MB/s)", "ReceiveRate (MB/s)", Col_StatBytesIn, Col_StatBytesOut, Col_StatSegmentsIn, Col_StatSegmentsOut,
                         Col_ResetTime,
                         "Posted Packets", "Injected Packets",
+                        "Congestion Algorithm",
                     };
 
                 string[] additionalColumns = new string[] { Col_CommandLine };
@@ -205,6 +229,9 @@ namespace ETWAnalyzer.EventDump
                                 (first ? tcpEvent.Connection.BytesReceived : 0),  
                                 (first ? tcpEvent.Retransmissions.Count : 0),     
                                 (first ? retransPercent : 0),                                
+                                (first ? tcpEvent.Connection?.Statistics?.LossRecoveryCount ?? 0 : 0),
+                                (first ? tcpEvent.Connection?.Statistics?.RetransmittedSegments ?? 0 : 0),
+                                (first ? tcpEvent.Connection?.Statistics?.RetransmittedBytes ?? 0 : 0),
                                 tcpEvent.Connection.LastTcpTemplate,
                                 GetDateTimeString(tcpEvent.Connection.TimeStampOpen, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
                                 GetDateTimeString(tcpEvent.Connection.TimeStampClose, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
@@ -223,6 +250,7 @@ namespace ETWAnalyzer.EventDump
                                 tcpEvent.Connection?.RetransmitTimeout == null ? "" : GetDateTimeString(tcpEvent.Connection.RetransmitTimeout, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
                                 tcpEvent.Connection?.Statistics?.SendPostedPosted == null ? 0 : tcpEvent.Connection?.Statistics?.SendPostedPosted.Value,  
                                 tcpEvent.Connection?.Statistics?.SendPostedInjected == null ? 0 : tcpEvent.Connection?.Statistics?.SendPostedInjected.Value,
+                                tcpEvent.Connection?.Statistics?.CongestionAlgorithm ?? "",
 
                                 GetDateTimeString(retrans.RetransmitTime, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
                                 (int) retrans.RetransmitDiff().TotalMilliseconds,
@@ -254,6 +282,9 @@ namespace ETWAnalyzer.EventDump
                        tcpEvent.Connection.BytesReceived,
                        tcpEvent.Retransmissions.Count,
                        retransPercent,
+                       tcpEvent.Connection?.Statistics?.LossRecoveryCount ?? 0,
+                       tcpEvent.Connection?.Statistics?.RetransmittedSegments ?? 0,
+                       tcpEvent.Connection?.Statistics?.RetransmittedBytes ?? 0,
                        tcpEvent.Connection.LastTcpTemplate,
                        GetDateTimeString(tcpEvent.Connection.TimeStampOpen, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
                        GetDateTimeString(tcpEvent.Connection.TimeStampClose, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
@@ -272,6 +303,7 @@ namespace ETWAnalyzer.EventDump
                        tcpEvent.Connection?.RetransmitTimeout == null ? "" : GetDateTimeString(tcpEvent.Connection.RetransmitTimeout, tcpEvent.Session.AdjustedSessionStart, TimeFormatOption, false),
                        tcpEvent.Connection?.Statistics?.SendPostedPosted == null ? 0 : tcpEvent.Connection?.Statistics?.SendPostedPosted.Value,
                        tcpEvent.Connection?.Statistics?.SendPostedInjected == null ? 0 : tcpEvent.Connection?.Statistics?.SendPostedInjected.Value,
+                       tcpEvent.Connection?.Statistics?.CongestionAlgorithm ?? "",
 
                        NoCmdLine ? "" : tcpEvent.Process.CommandLineNoExe);
                     }
@@ -298,6 +330,10 @@ namespace ETWAnalyzer.EventDump
         const string Col_RetransmitMedian = "RetransMedian";
         const string Col_RetransmitMax = "RetransMax";
         const string Col_Template = "Template";
+        const string Col_CongestionAlgorithm = "CongestionAlgorithm";
+        const string Col_FastRetransCount = "FastRetransCount";
+        const string Col_RexmitSegments = "RexmitSegments";
+        const string Col_RexmitBytes = "RexmitBytes";
         const string Col_ConnectTime = "ConnectTime";
         const string Col_DisconnectTime = "DisconnectTime";
         const string Col_ResetTime = "ResetTime";
@@ -345,6 +381,10 @@ namespace ETWAnalyzer.EventDump
                 Col_RetransmitMedian => GetOverrideFlag(Col_RetransmitMedian, ShowDetails),
                 Col_RetransmitMax => GetOverrideFlag(Col_RetransmitMax, ShowDetails),
                 Col_Template => GetOverrideFlag(Col_Template, ShowDetails),
+                Col_CongestionAlgorithm => GetOverrideFlag(Col_CongestionAlgorithm, ShowDetails),
+                Col_FastRetransCount => GetOverrideFlag(Col_FastRetransCount, true),
+                Col_RexmitSegments => GetOverrideFlag(Col_RexmitSegments, true),
+                Col_RexmitBytes => GetOverrideFlag(Col_RexmitBytes, ShowDetails),
                 Col_ConnectTime => GetOverrideFlag(Col_ConnectTime, ShowDetails),
                 Col_DisconnectTime => GetOverrideFlag(Col_DisconnectTime, ShowDetails),
                 Col_ResetTime => GetOverrideFlag(Col_ResetTime, ShowDetails),
@@ -377,7 +417,9 @@ namespace ETWAnalyzer.EventDump
         {
             Col_Connection,Col_ReceivedPackets,Col_StatSegmentsIn,Col_SentPackets,Col_StatSegmentsOut,Col_ReceivedBytes,Col_ReceiveRate,Col_StatBytesIn,Col_SentBytes,Col_SendRate,Col_StatBytesOut,  
             Col_Total,Col_RetransmitCount,Col_RetransmitPercent, 
+            Col_FastRetransCount,Col_RexmitSegments,Col_RexmitBytes,
             Col_RetransmitDelay,Col_RetransmitMin,Col_RetransmitMedian,Col_RetransmitMax,
+            Col_CongestionAlgorithm,
             Col_Template,Col_ConnectTime,Col_DisconnectTime,Col_ResetTime,Col_ClientResetTime,Col_LastSentTime, Col_LastReceivedTime,Col_KeepAlive, Col_MaxReceiveDelay, Col_MaxSendDelay,
             Col_TCB,
             Col_EventTime,Col_PostMode,Col_SndNext,Col_Issue,
@@ -430,7 +472,11 @@ namespace ETWAnalyzer.EventDump
                     sendPostedInjected: SumNullable(connections.Select(x => x.Connection.Statistics?.SendPostedInjected)),
                     rstReceivedTime: MaxDate(connections.Select(x => x.Connection.Statistics?.RstReceivedTime)),
                     averageSendRate: sendRate,
-                    averageReceiveRate: receiveRate);
+                    averageReceiveRate: receiveRate,
+                    lossRecoveryCount: SumNullable(connections.Select(x => x.Connection.Statistics?.LossRecoveryCount)),
+                    retransmittedSegments: SumNullable(connections.Select(x => x.Connection.Statistics?.RetransmittedSegments)),
+                    retransmittedBytes: SumNullable(connections.Select(x => x.Connection.Statistics?.RetransmittedBytes)),
+                    congestionAlgorithm: JoinAlgorithms(connections.Select(x => x.Connection.Statistics?.CongestionAlgorithm)));
 
                 // Connections are grouped by source IP:port and remote IP so the source port is preserved. Only the target port is collapsed.
                 TcpConnection aggregated = new(
@@ -473,6 +519,15 @@ namespace ETWAnalyzer.EventDump
             }
 
             return lret;
+        }
+
+        /// <summary>
+        /// Distinct congestion algorithms of grouped connections, e.g. BBR2/CUBIC, or null when none is known.
+        /// </summary>
+        static string JoinAlgorithms(IEnumerable<string> algorithms)
+        {
+            string[] distinct = algorithms.Where(x => x != null).Distinct().OrderBy(x => x).ToArray();
+            return distinct.Length == 0 ? null : string.Join("/", distinct);
         }
 
         static ulong? SumNullable(IEnumerable<ulong?> values)
@@ -574,6 +629,7 @@ namespace ETWAnalyzer.EventDump
             int localIPLen = allPrinted.Max(x => GetLocalEndpoint(x).Length);
             int remoteIPLen = allPrinted.Max(x => GetRemoteEndpoint(x).Length);
             int tcpTemplateLen = allPrinted.Max(x => x.Connection.LastTcpTemplate?.Length) ?? 8;
+            int congestionAlgorithmLen = Math.Max("CC".Length, allPrinted.Max(x => x.Connection?.Statistics?.CongestionAlgorithm?.Length) ?? 1);
 
             const int PacketCountWidth = 9;
             const int BytesCountWidth = 15;
@@ -701,6 +757,27 @@ namespace ETWAnalyzer.EventDump
                 Color = ConsoleColor.Yellow,
             }, new()
             {
+                Title = "Fast Retrans Count",
+                Name = Col_FastRetransCount,
+                Enabled = GetEnable(Col_FastRetransCount),
+                DataWidth = PacketCountWidth,
+                Color = ConsoleColor.Yellow,
+            }, new()
+            {
+                Title = "Rexmit Segments",
+                Name = Col_RexmitSegments,
+                Enabled = GetEnable(Col_RexmitSegments),
+                DataWidth = PacketCountWidth,
+                Color = ConsoleColor.Yellow,
+            }, new()
+            {
+                Title = "Rexmit Bytes",
+                Name = Col_RexmitBytes,
+                Enabled = GetEnable(Col_RexmitBytes),
+                DataWidth = BytesCountWidth + " B".Length,
+                Color = ConsoleColor.Yellow,
+            }, new()
+            {
                 Title = "Delay ms",
                 Name = Col_RetransmitDelay,
                 Enabled = GetEnable(Col_RetransmitDelay),
@@ -728,6 +805,13 @@ namespace ETWAnalyzer.EventDump
                 Enabled = GetEnable(Col_RetransmitMedian),
                 DataWidth = RetransMsWidth + " ms".Length,
                 Color = ConsoleColor.Yellow,
+            }, new()
+            {
+                Title = "CC",
+                Name = Col_CongestionAlgorithm,
+                Enabled = GetEnable(Col_CongestionAlgorithm),
+                DataWidth = congestionAlgorithmLen + 1,
+                Color = ConsoleColor.Cyan,
             }, new()
             {
                 Title = "Template",
@@ -869,10 +953,14 @@ namespace ETWAnalyzer.EventDump
                         GetTotalString(match, TotalColumnWidth),
                         match.Retransmissions.Count.WithDigitGrouping(),
                         retransPercent,
+                        match.Connection?.Statistics?.LossRecoveryCount?.WithDigitGrouping() ?? "",
+                        match.Connection?.Statistics?.RetransmittedSegments?.WithDigitGrouping() ?? "",
+                        match.Connection?.Statistics?.RetransmittedBytes == null ? "" : match.Connection.Statistics.RetransmittedBytes.Value.WithDigitGrouping() + " B",
                         totalRetransDelay,
                         match.RetransMinMs.ToString("F0") +" ms",
                         match.RetransMaxms.ToString("F0") +" ms",
                         match.RetransMedianMs.ToString("F0") +" ms",
+                        match.Connection?.Statistics?.CongestionAlgorithm ?? "",
                         (match.Connection.LastTcpTemplate ?? "-"),
                         GetDateTimeString(match.Connection.TimeStampOpen, match.Session.AdjustedSessionStart, TimeFormatOption, false),
                         GetDateTimeString(match.Connection.TimeStampClose, match.Session.AdjustedSessionStart, TimeFormatOption, false),
@@ -1309,6 +1397,13 @@ namespace ETWAnalyzer.EventDump
                     continue;
                 }
 
+                if (!MinMaxFastRetransCount.IsWithin(connection?.Statistics?.LossRecoveryCount ?? 0) ||
+                    !MinMaxRexmitSegments.IsWithin(connection?.Statistics?.RetransmittedSegments ?? 0) ||
+                    !MinMaxRexmitBytes.IsWithin(connection?.Statistics?.RetransmittedBytes ?? 0))
+                {
+                    continue;
+                }
+
                 // filter by connection reset
                 if (Reset && connection.RetransmitTimeout == null)
                 {
@@ -1318,6 +1413,11 @@ namespace ETWAnalyzer.EventDump
 
 
                 if (TcbFilter.Value?.Invoke("0x" + connection.Tcb.ToString("X")) == false)
+                {
+                    continue;
+                }
+
+                if (CongestionFilter.Value?.Invoke(connection?.Statistics?.CongestionAlgorithm ?? "") == false)
                 {
                     continue;
                 }
@@ -1503,7 +1603,7 @@ namespace ETWAnalyzer.EventDump
         /// </summary>
         /// <param name="match"></param>
         /// <returns></returns>
-        decimal SortBy(MatchData match)
+        internal decimal SortBy(MatchData match)
         {
             var connection = match.Connection;
 
@@ -1522,6 +1622,9 @@ namespace ETWAnalyzer.EventDump
                 SortOrders.RetransmissionCount => match.Retransmissions.Count,
                 SortOrders.RetransmissionTime => (decimal) match.Retransmissions.Sum(x=>x.RetransmitDiff().TotalSeconds),
                 SortOrders.MaxRetransmissionTime => (decimal) match.RetransMaxms,
+                SortOrders.FastRetransCount => connection?.Statistics?.LossRecoveryCount ?? 0m,
+                SortOrders.RexmitSegments => connection?.Statistics?.RetransmittedSegments ?? 0m,
+                SortOrders.RexmitBytes => connection?.Statistics?.RetransmittedBytes ?? 0m,
                 SortOrders.LastReceivedTime => connection?.Statistics?.LastReceived != null ? connection.Statistics.LastReceived.Value.Ticks : 0m,
                 SortOrders.LastSentTime => connection?.Statistics?.LastSent != null ? connection.Statistics.LastSent.Value.Ticks : 0m,
                 SortOrders.MaxReceiveDelay => connection?.Statistics?.MaxReceiveDelayS != null ? (decimal) connection.Statistics.MaxReceiveDelayS.Value : 0m,

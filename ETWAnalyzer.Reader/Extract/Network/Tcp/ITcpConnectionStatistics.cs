@@ -1,4 +1,4 @@
-﻿//// SPDX-FileCopyrightText:  © 2023 Siemens Healthcare GmbH
+//// SPDX-FileCopyrightText:  © 2023 Siemens Healthcare GmbH
 //// SPDX-License-Identifier:   MIT
 
 using System;
@@ -115,5 +115,30 @@ namespace ETWAnalyzer.Extract.Network.Tcp
         /// (regardless of source and target port). Shown by -Dump TCP -GroupBy SourceIpRemoteIp.
         /// </summary>
         double? AggregatedReceiveRateBySourceIPTargetIP { get; }
+
+        /// <summary>
+        /// Congestion control algorithm of the connection (e.g. CUBIC, BBR2, NewReno, CTCP, DCTCP, LEDBAT) as reported by
+        /// the TcpConnectionSummary event when the connection was closed, or by the TcpTemplateParameters event when the connection was established.
+        /// Null when the extract was created by an older version or no such event was recorded for the connection.
+        /// </summary>
+        string CongestionAlgorithm { get; }
+
+        /// <summary>
+        /// Number of loss recovery (fast retransmit) episodes from TcpLossRecoveryEntry events. This matches the FastRetran
+        /// value of the connection summary. Losses repaired this way are not reported as retransmission (timeout) events.
+        /// </summary>
+        ulong? LossRecoveryCount { get; }
+
+        /// <summary>
+        /// Number of sent segments which the TCP send tracker marked for retransmission (TcpSendTrackerMarkRexmit events).
+        /// This includes fast retransmits, RACK and tail loss probe repairs.
+        /// </summary>
+        ulong? RetransmittedSegments { get; }
+
+        /// <summary>
+        /// Sum of the bytes of all segments marked for retransmission (End - Start of TcpSendTrackerMarkRexmit events).
+        /// This matches the BytesRetrans value of the connection summary.
+        /// </summary>
+        ulong? RetransmittedBytes { get; }
     }
 }

@@ -1,4 +1,4 @@
-﻿using ETWAnalyzer.Extract;
+using ETWAnalyzer.Extract;
 using ETWAnalyzer.Extractors.TCP;
 using ETWAnalyzer.TraceProcessorHelpers;
 using Microsoft.Windows.EventTracing.Events;
@@ -424,6 +424,110 @@ namespace ETWAnalyzer_uTest.Extractors
         }
 
 
+
+        IGenericEvent CreateLossRecoveryEntry(Time timeStampTicks, Pid pid, TCB tcb)
+        {
+            return CreateEvent(timeStampTicks, TcpETWConstants.TcpLossRecoveryEntry, pid, tcb, out _).Object;
+        }
+
+        IGenericEvent CreateMarkRexmit(Time timeStampTicks, Pid pid, TCB tcb, uint start, uint end)
+        {
+            Mock<IGenericEvent> ev = CreateEvent(timeStampTicks, TcpETWConstants.TcpSendTrackerMarkRexmit, pid, tcb, out Mock<IGenericEventFieldList> fields);
+            var startField = new Mock<IGenericEventField>();
+            startField.Setup(x => x.AsUInt32).Returns(start);
+            fields.Setup(x => x[TcpETWConstants.StartField]).Returns(startField.Object);
+            var endField = new Mock<IGenericEventField>();
+            endField.Setup(x => x.AsUInt32).Returns(end);
+            fields.Setup(x => x[TcpETWConstants.EndField]).Returns(endField.Object);
+            return ev.Object;
+        }
+
+        IGenericEvent CreateTemplateParameters(Time timeStampTicks, Pid pid, TCB tcb, TcpETWConstants.TCP_CONGESTION_ALGORITHM algorithm)
+        {
+            Mock<IGenericEvent> ev = CreateEvent(timeStampTicks, TcpETWConstants.TcpTemplateParameters, pid, tcb, out Mock<IGenericEventFieldList> fields);
+            var algorithmField = new Mock<IGenericEventField>();
+            algorithmField.Setup(x => x.AsUInt32).Returns((uint)algorithm);
+            fields.Setup(x => x[TcpETWConstants.CongestionAlgorithmField]).Returns(algorithmField.Object);
+            return ev.Object;
+        }
+
+        IGenericEvent CreateConnectionSummary(Time timeStampTicks, Pid pid, TCB tcb, TcpETWConstants.TCP_CONGESTION_ALGORITHM? algorithm)
+        {
+            Mock<IGenericEvent> ev = CreateEvent(timeStampTicks, TcpETWConstants.TcpConnectionSummary, pid, tcb, out Mock<IGenericEventFieldList> fields);
+            foreach (string name in new[] { "DataBytesOut", "DataBytesIn", "DataSegmentsOut", "DataSegmentsIn", "SegmentsOut", "SegmentsIn", "DupAcksIn", "BytesRetrans", "Timeouts", "FastRetran" })
+            {
+                fields.Setup(x => x[name]).Returns(new Mock<IGenericEventField>().Object);
+            }
+            if (algorithm != null)  // older event versions have no CongestionAlgorithm field
+            {
+                var algorithmField = new Mock<IGenericEventField>();
+                algorithmField.Setup(x => x.AsUInt32).Returns((uint)algorithm.Value);
+                fields.Setup(x => x[TcpETWConstants.CongestionAlgorithmField]).Returns(algorithmField.Object);
+                fields.Setup(x => x.ContainsKey(TcpETWConstants.CongestionAlgorithmField)).Returns(true);
+            }
+            return ev.Object;
+        }
+
+        [Fact]
+        public void Loss_Recovery_Retransmitted_Segments_And_Congestion_Algorithm_Are_Extracted_Per_Connection()
+        {
+            NetworkExtractor extractor = new();
+            ETWExtract extract = CreateExtract();
+            StaticTraceProcessorContext.MetaData = new TraceMetaDataMock();
+
+            const string Remote = "20.20.20.20:9000";
+            const string Closed = "10.10.10.10:100";
+            const string StillOpen = "10.10.10.10:101";
+
+            IGenericEvent[] events = new IGenericEvent[]
+            {
+                CreateConnect(           Time.T0_1, Pid.OneDrive, TCB.One, Closed, Remote),
+                CreateTemplateParameters(Time.T0_1, Pid.OneDrive, TCB.One, TcpETWConstants.TCP_CONGESTION_ALGORITHM.CUBIC),
+                CreateLossRecoveryEntry( Time.T0_2, Pid.OneDrive, TCB.One),
+                CreateMarkRexmit(        Time.T0_2, Pid.OneDrive, TCB.One, 1000, 2460),
+                CreateMarkRexmit(        Time.T0_3, Pid.OneDrive, TCB.One, uint.MaxValue - 99, 1360),    // sequence number wraps around: 100 + 1360 bytes
+                CreateLossRecoveryEntry( Time.T0_4, Pid.OneDrive, TCB.One),
+                CreateDisconnect(        Time.T0_5, Pid.OneDrive, TCB.One, Closed, Remote),
+                CreateConnectionSummary( Time.T0_9, Pid.OneDrive, TCB.One, TcpETWConstants.TCP_CONGESTION_ALGORITHM.BBR2),   // logged after close, overrides the template value
+
+                CreateConnect(           Time.T1_0, Pid.OneDrive, TCB.Two, StillOpen, Remote),
+                CreateTemplateParameters(Time.T1_0, Pid.OneDrive, TCB.Two, TcpETWConstants.TCP_CONGESTION_ALGORITHM.CUBIC),
+                CreateMarkRexmit(        Time.T1_1, Pid.OneDrive, TCB.Two, 5000, 6460),
+                CreateLossRecoveryEntry( Time.T1_1, Pid.OneDrive, TCB.One),  // TCB.One is closed at this time, must not be counted
+            };
+
+            extractor.ExtractFromGenericEvents(extract, events);
+
+            void Verify(IETWExtract iExtract)
+            {
+                var closed = iExtract.Network.TcpData.Connections.Single(x => x.LocalIpAndPort.ToString() == Closed).Statistics;
+                Assert.Equal(2ul, closed.LossRecoveryCount);
+                Assert.Equal(2ul, closed.RetransmittedSegments);
+                Assert.Equal(1460ul + 1460ul, closed.RetransmittedBytes);
+                Assert.Equal("BBR2", closed.CongestionAlgorithm);
+
+                var open = iExtract.Network.TcpData.Connections.Single(x => x.LocalIpAndPort.ToString() == StillOpen).Statistics;
+                Assert.Null(open.LossRecoveryCount);
+                Assert.Equal(1ul, open.RetransmittedSegments);
+                Assert.Equal(1460ul, open.RetransmittedBytes);
+                Assert.Equal("CUBIC", open.CongestionAlgorithm);
+            }
+
+            Verify(extract);
+
+            using MemoryStream stream = new();
+            ExtractSerializer.Serialize(stream, extract);
+            stream.Position = 0;
+            Verify(ExtractSerializer.Deserialize<ETWExtract>(stream));
+        }
+
+        [Fact]
+        public void Unknown_Congestion_Algorithm_Value_Is_Shown_As_Number()
+        {
+            Assert.Equal("CUBIC", TcpETWConstants.GetCongestionAlgorithmName(5));
+            Assert.Equal("BBR2", TcpETWConstants.GetCongestionAlgorithmName(6));
+            Assert.Equal("7", TcpETWConstants.GetCongestionAlgorithmName(7));
+        }
 
         static Mock<IGenericEvent> CreateEvent(Time timeStampTicks, int eventId, Pid pid, TCB tcb, string srcIpPort, string dstIpPort, out Mock<IGenericEventFieldList> fields)
         {
