@@ -97,7 +97,7 @@
 	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	  <pack>false</pack>
 	</Content>
-	<Content Include="ETWAnalyzerSkill\Skill.md">
+	<Content Include="etw-analyzer\**\*.md">
 	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	  <pack>false</pack>
 	</Content>
